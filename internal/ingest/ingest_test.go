@@ -2,10 +2,14 @@ package ingest
 
 import (
 	"bytes"
+	"crypto/ecdh"
+	"crypto/rand"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
@@ -13,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"noticord/internal/db"
 )
@@ -417,6 +422,72 @@ func TestAttachmentDeleteCascades(t *testing.T) {
 	a, err := db.GetAttachment(d, attachments[0].ID)
 	if err != nil || a != nil {
 		t.Fatalf("cascade failed: %#v, %v", a, err)
+	}
+}
+
+// subscriptionKeyMaterial は送信処理が暗号化まで到達できる有効な購読鍵を返す。
+func subscriptionKeyMaterial(t *testing.T) (p256dh, auth string) {
+	t.Helper()
+	priv, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := make([]byte, 16)
+	if _, err := rand.Read(secret); err != nil {
+		t.Fatal(err)
+	}
+	return base64.RawURLEncoding.EncodeToString(priv.PublicKey().Bytes()),
+		base64.RawURLEncoding.EncodeToString(secret)
+}
+
+// TestWebhookResponseIsBoundedByStalledDelivery は、応答しない購読先が 1 件あっても
+// Webhook への応答が保留され続けないことを検証する。
+func TestWebhookResponseIsBoundedByStalledDelivery(t *testing.T) {
+	_, tok, d := setupWithDB(t)
+	if _, err := db.EnsureVAPID(d, "mailto:test@example.com"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 接続は受け付けるが応答しない購読先を用意する。
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	var accepted []net.Conn // 参照を保持して接続を開いたままにする
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			accepted = append(accepted, c)
+		}
+	}()
+
+	p256dh, auth := subscriptionKeyMaterial(t)
+	if err := db.AddSubscription(d, "http://"+ln.Addr().String()+"/push", p256dh, auth); err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	(&Handler{DB: d}).Routes(mux)
+	req := httptest.NewRequest(http.MethodPost, "/api/webhooks/"+tok.ID+"/"+tok.Token, strings.NewReader(`{"content":"bounded"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+
+	done := make(chan struct{})
+	go func() {
+		mux.ServeHTTP(rec, req)
+		close(done)
+	}()
+	select {
+	case <-done:
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("webhook response: got %d, want 204", rec.Code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("応答しない購読先により Webhook 応答が 5 秒以上保留された。送信は時間制限される必要がある")
 	}
 }
 
