@@ -50,8 +50,24 @@ func main() {
 	if err != nil {
 		log.Fatalf("static fs: %v", err)
 	}
-	fileServer := http.FileServer(http.FS(static))
+	mux := s.routes(http.FileServer(http.FS(static)))
 
+	// Discord 互換の受信は UDS で listen する(cloudflared が直結する唯一の接点)。
+	// ここには受信ルートしか載せないので、管理 API/履歴はソケットからは触れられない。
+	startIngestServer(d, cfg, bkr)
+
+	hs := &http.Server{
+		Addr:              cfg.Listen,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	log.Printf("admin listening on %s (db=%s, auth=%v)", cfg.Listen, cfg.DBPath, cfg.Password != "")
+	log.Fatal(hs.ListenAndServe())
+}
+
+// routes は管理画面・管理 API のルーティングを組み立てる。
+// main とテストの双方から同じ構成を検証できるよう分離している。
+func (s *server) routes(static http.Handler) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 
@@ -95,19 +111,9 @@ func main() {
 	mux.Handle("GET /api/events", s.protect(s.events))
 
 	// PWA 静的ファイル
-	mux.Handle("GET /", fileServer)
+	mux.Handle("GET /", static)
 
-	// Discord 互換の受信は UDS で listen する(cloudflared が直結する唯一の接点)。
-	// ここには受信ルートしか載せないので、管理 API/履歴はソケットからは触れられない。
-	startIngestServer(d, cfg, bkr)
-
-	hs := &http.Server{
-		Addr:              cfg.Listen,
-		Handler:           mux,
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-	log.Printf("admin listening on %s (db=%s, auth=%v)", cfg.Listen, cfg.DBPath, cfg.Password != "")
-	log.Fatal(hs.ListenAndServe())
+	return mux
 }
 
 // startIngestServer は受信専用ハンドラを UDS で公開する。
