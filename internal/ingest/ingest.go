@@ -355,10 +355,11 @@ func (h *Handler) fanout(n push.Notification) {
 		return
 	}
 	h.debugf("fanout to %d subscription(s)", len(subs))
-	sender := push.New(v, h.Debug)
-	for _, sub := range subs {
+	// 購読へは並列に送る。各送信は push.Timeout で打ち切られるので、応答しない購読が
+	// あっても Webhook への応答が保留されるのは最大でもその程度に収まる。
+	for _, res := range push.New(v, h.Debug).SendAll(subs, n) {
+		sub, status, err := res.Sub, res.Status, res.Err
 		host := push.EndpointHost(sub.Endpoint)
-		status, err := sender.Send(sub, n)
 		if err != nil {
 			// エラーは常時出す。送信先ホスト(apple/fcm 等)を添える。
 			log.Printf("push send error host=%s id=%d err=%v", host, sub.ID, err)

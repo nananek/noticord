@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -65,9 +66,28 @@ func main() {
 	log.Fatal(hs.ListenAndServe())
 }
 
+// contentSecurityPolicy は PWA(と管理 API)の応答に付ける CSP。
+// 画像は同一オリジンと data: だけを許可し、Webhook 由来の外部 URL を閲覧者の
+// ブラウザが自発的に取得しないようにする(外部画像は /api/media 経由でサーバーが取得する)。
+// style-src の 'unsafe-inline' は index.html の <style>・style 属性のために必要。
+const contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
+	"object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+// withSecurityHeaders はすべての応答に CSP などのブラウザ向けの防御ヘッダを付ける。
+// Referrer-Policy は、リンク先や外部リソースへ管理画面の URL を送らないためのもの。
+func withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
 // routes は管理画面・管理 API のルーティングを組み立てる。
 // main とテストの双方から同じ構成を検証できるよう分離している。
-func (s *server) routes(static http.Handler) *http.ServeMux {
+func (s *server) routes(static http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 
@@ -83,6 +103,8 @@ func (s *server) routes(static http.Handler) *http.ServeMux {
 	// 添付バイトは管理画面と同じ認証境界でのみ配信する。ingest UDS には
 	// この route を登録しないため、公開 Webhook URL から画像は読めない。
 	mux.Handle("GET /api/attachments/{id}", s.protect(s.getAttachment))
+	// Webhook 由来の外部画像は、署名済みの URL に限りサーバーが取得して中継する。
+	mux.Handle("GET "+mediaPath, s.protect(s.getMedia))
 
 	// チャンネル
 	mux.Handle("GET /api/channels", s.protect(s.listChannels))
@@ -113,7 +135,7 @@ func (s *server) routes(static http.Handler) *http.ServeMux {
 	// PWA 静的ファイル
 	mux.Handle("GET /", static)
 
-	return mux
+	return withSecurityHeaders(mux)
 }
 
 // startIngestServer は受信専用ハンドラを UDS で公開する。
@@ -152,6 +174,9 @@ type server struct {
 
 	mu       sync.Mutex
 	sessions map[string]bool
+
+	mediaMu     sync.Mutex
+	mediaSecret []byte // /api/media の署名鍵(初回利用時に DB から読み込む)
 }
 
 const sessionCookie = "noticord_session"
@@ -252,6 +277,9 @@ func (s *server) vapidKey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"key": v.Public})
 }
 
+// maxSubscribeBody は購読登録リクエストの本文サイズ上限(実際の購読 JSON は 1 KiB 前後)。
+const maxSubscribeBody = 16 << 10
+
 func (s *server) subscribe(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Endpoint string `json:"endpoint"`
@@ -260,8 +288,14 @@ func (s *server) subscribe(w http.ResponseWriter, r *http.Request) {
 			Auth   string `json:"auth"`
 		} `json:"keys"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Endpoint == "" {
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxSubscribeBody)).Decode(&body); err != nil || body.Endpoint == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad subscription"})
+		return
+	}
+	// 購読 endpoint は admin プロセスが後で POST する宛先になる。Web Push サービスとして
+	// 妥当なものだけを保存する(内部宛先への送信=SSRF の足場にさせない)。
+	if err := push.ValidateEndpoint(body.Endpoint); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
 	if err := db.AddSubscription(s.db, body.Endpoint, body.Keys.P256dh, body.Keys.Auth); err != nil {
@@ -605,8 +639,12 @@ func (s *server) listChannelMessages(w http.ResponseWriter, r *http.Request) {
 
 // messageView adds the authenticated, same-origin image URL only at the admin
 // boundary. db.Attachment intentionally never persists this derived URL.
+// Webhook 由来の外部画像 URL(avatar・embed の画像)も、この境界で署名付きの
+// /api/media URL へ置き換える。DB には送信者が与えた元の値を保持する。
 func (s *server) messageView(m db.Message) db.Message {
 	view := m
+	view.Avatar = s.signedMediaURL(m.Avatar)
+	view.Embeds = s.proxyEmbedImages(m.Embeds)
 	view.Attachments = make([]db.Attachment, len(m.Attachments))
 	for i, a := range m.Attachments {
 		a.Data = nil
@@ -673,18 +711,17 @@ func (s *server) testPush(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	sender := push.New(v, s.cfg.Debug)
 	sent := 0
 	// デバイスごとの送信結果(ホスト+ステータス)を返し、UI で切り分けできるようにする。
 	results := make([]map[string]any, 0, len(subs))
-	for _, sub := range subs {
+	for _, res := range push.New(v, s.cfg.Debug).SendAll(subs, push.Notification{
+		Title: "noticord",
+		Body:  "テスト通知です 🔔",
+		URL:   "/",
+		Tag:   "noticord-test",
+	}) {
+		sub, status, err := res.Sub, res.Status, res.Err
 		host := push.EndpointHost(sub.Endpoint)
-		status, err := sender.Send(sub, push.Notification{
-			Title: "noticord",
-			Body:  "テスト通知です 🔔",
-			URL:   "/",
-			Tag:   "noticord-test",
-		})
 		r := map[string]any{"host": host, "id": sub.ID}
 		if err != nil {
 			r["error"] = err.Error()

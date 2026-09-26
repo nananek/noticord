@@ -162,6 +162,16 @@ curl -X DELETE "$WEBHOOK_URL/messages/$MID"
 - **履歴保持**: 既定で最新 1000 件(`internal/config` の `KeepMessages`)。
 - **VAPID 鍵**: admin 初回起動時に生成し DB に保存。鍵を失うと既存購読は無効化されるため、`./data` は保持すること。
 - **UI 言語**: `NOTICORD_LANG` で `en` / `ja` を選択(既定 `en`)。サーバー起動時に決まり、`/api/me` 経由で PWA に渡されます。
+- **外向き通信**: admin は公開インターネット上のアドレスにしか接続しません。loopback・private・link-local・
+  tailnet(`100.64.0.0/10`)宛は接続の時点で拒否し(DNS を細工しても回避できません)、リダイレクトは追従せず、
+  プロキシ環境変数も無視します。
+  - *Web Push*: `/api/subscribe` が受け付けるのは、ホスト名(IP リテラル不可)の 443 番の `https://` endpoint のみ。
+    送信は 1 件ごとに 10 秒で打ち切り、全端末へ並列に送るため、応答しない endpoint が 1 つあっても
+    Webhook の応答や他の端末への通知は止まりません。
+  - *画像*: PWA は外部画像を自分では読み込みません(CSP `img-src 'self' data:`)。`avatar_url` と embed の画像
+    (`image` / `thumbnail` / `author.icon_url` / `footer.icon_url`)は、admin が署名付きの `/api/media`
+    プロキシ(PNG / JPEG / GIF / WebP、8 MiB まで)で取得して中継します。そのため private / tailnet 上の
+    ホストにある画像は表示されません(avatar はイニシャル表示になります)。
 - **iOS**: PWA をホーム画面に追加した状態でのみ Web Push が有効(iOS 16.4+)。
 - **アイコン**: `web/static/icon.svg`。PNG にしたい場合は差し替えて `web/static/manifest.json` を更新。
 
@@ -180,6 +190,7 @@ internal/db        SQLite(modernc, 純Go)・トークン/購読/履歴/VAPID
 internal/ingest    Discord互換受信ハンドラ(UDSサーバーに搭載)
 internal/discord   embed を含むペイロード解釈
 internal/push      Web Push(VAPID)送信
+internal/egress    外向き通信のガード(公開アドレスのみ・リダイレクト不追従・時間制限)
 internal/config    環境変数
 web/static         PWA(index.html / app.js / sw.js / manifest / icon)
 ```
