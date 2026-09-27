@@ -2,15 +2,20 @@ package main
 
 import (
 	"bytes"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"noticord/internal/config"
 	"noticord/internal/db"
 	"noticord/internal/ingest"
+	"noticord/web"
 )
 
 func TestAttachmentAPIIsAuthenticatedAndNotOnIngestMux(t *testing.T) {
@@ -59,4 +64,130 @@ func TestAttachmentAPIIsAuthenticatedAndNotOnIngestMux(t *testing.T) {
 
 func attachmentsBytes() []byte {
 	return []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}
+}
+
+// TestSubscribeRejectsUnsafeEndpoints は、購読先として許可されない endpoint を
+// 登録させないことを検証する。
+func TestSubscribeRejectsUnsafeEndpoints(t *testing.T) {
+	d, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	s := &server{db: d, cfg: config.Admin{}, sessions: map[string]bool{}}
+
+	for _, endpoint := range []string{
+		"http://127.0.0.1/hook",
+		"https://127.0.0.1/hook",
+		"http://10.0.0.1/hook",
+		"http://push.example.com/hook",
+	} {
+		t.Run(endpoint, func(t *testing.T) {
+			body := `{"endpoint":"` + endpoint + `","keys":{"p256dh":"p","auth":"a"}}`
+			rec := httptest.NewRecorder()
+			s.subscribe(rec, httptest.NewRequest(http.MethodPost, "/api/subscribe", strings.NewReader(body)))
+			if rec.Code < 400 {
+				t.Errorf("endpoint %q was accepted (status %d); it must be rejected", endpoint, rec.Code)
+			}
+		})
+	}
+
+	subs, err := db.ListSubscriptions(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(subs) != 0 {
+		t.Fatalf("unsafe endpoints were stored: %d subscription(s)", len(subs))
+	}
+}
+
+// imageSourcesRestricted は CSP の img-src(無ければ default-src)が
+// 同一オリジン以外の画像読み込みを許可していないかを判定する。
+func imageSourcesRestricted(csp string) bool {
+	directive := ""
+	for _, part := range strings.Split(csp, ";") {
+		fields := strings.Fields(strings.TrimSpace(part))
+		if len(fields) == 0 {
+			continue
+		}
+		switch strings.ToLower(fields[0]) {
+		case "img-src":
+			directive = strings.Join(fields[1:], " ")
+		case "default-src":
+			if directive == "" {
+				directive = strings.Join(fields[1:], " ")
+			}
+		}
+	}
+	if directive == "" {
+		return false
+	}
+	for _, src := range strings.Fields(directive) {
+		switch strings.ToLower(src) {
+		case "'self'", "'none'", "data:", "blob:":
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// TestAdminCSPRestrictsImageSources は、PWA の応答が画像の読み込み先を
+// 同一オリジン等に制限する CSP を伴うことを検証する。
+func TestAdminCSPRestrictsImageSources(t *testing.T) {
+	static, err := fs.Sub(web.FS, "static")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := (&server{cfg: config.Admin{}, sessions: map[string]bool{}}).routes(http.FileServer(http.FS(static)))
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PWA index: got %d, want 200", rec.Code)
+	}
+	csp := rec.Header().Get("Content-Security-Policy")
+	if csp == "" {
+		t.Fatal("Content-Security-Policy header is missing")
+	}
+	if !imageSourcesRestricted(csp) {
+		t.Fatalf("CSP does not restrict image sources: %q", csp)
+	}
+}
+
+// TestMediaProxyRequiresValidSignature は、メディアプロキシが署名のない、
+// または改竄された URL を取得しないことを検証する。
+// 契約: GET /api/media?url=<encoded>&sig=<署名>
+func TestMediaProxyRequiresValidSignature(t *testing.T) {
+	d, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	var hits atomic.Int64
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	mux := (&server{db: d, cfg: config.Admin{}, sessions: map[string]bool{}}).routes(http.NotFoundHandler())
+	target := url.QueryEscape(upstream.URL + "/pixel.png")
+
+	for _, tc := range []struct{ name, path string }{
+		{"unsigned", "/api/media?url=" + target},
+		{"tampered", "/api/media?url=" + target + "&sig=deadbeef"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+			if rec.Code != http.StatusForbidden {
+				t.Fatalf("got %d, want 403", rec.Code)
+			}
+		})
+	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("proxy contacted the target %d time(s) without a valid signature", n)
+	}
 }

@@ -173,6 +173,16 @@ curl -X DELETE "$WEBHOOK_URL/messages/$MID"
   subscriptions, so keep `./data`.
 - **UI language**: choose `en` / `ja` with `NOTICORD_LANG` (default `en`). It is fixed at server start and
   passed to the PWA via `/api/me`.
+- **Outbound requests**: admin only connects to public internet addresses. Connections to loopback, private,
+  link-local and tailnet (`100.64.0.0/10`) addresses are refused at connect time (so DNS tricks don't help),
+  redirects are not followed, and proxy environment variables are ignored.
+  - *Web Push*: `/api/subscribe` accepts only `https://` endpoints with a host name (no IP literals) on port 443.
+    Each push is cut off after 10 s and all devices are pushed in parallel, so one unresponsive endpoint
+    cannot hold up the webhook response or the other devices.
+  - *Images*: the PWA never loads external images itself (CSP `img-src 'self' data:`). `avatar_url` and
+    embed images (`image` / `thumbnail` / `author.icon_url` / `footer.icon_url`) are fetched by admin through
+    a signed `/api/media` proxy (PNG / JPEG / GIF / WebP, up to 8 MiB) and relayed. Images hosted on
+    private / tailnet addresses are therefore not shown (the avatar falls back to its initial).
 - **iOS**: Web Push works only when the PWA is added to the Home Screen (iOS 16.4+).
 - **Icon**: `web/static/icon.svg`. To use a PNG, replace it and update `web/static/manifest.json`.
 
@@ -191,6 +201,7 @@ internal/db        SQLite (modernc, pure Go) · tokens/subscriptions/history/VAP
 internal/ingest    Discord-compatible ingest handler (mounted on the UDS server)
 internal/discord   payload parsing incl. embeds
 internal/push      Web Push (VAPID) sending
+internal/egress    outbound guard (public addresses only, no redirects, timeouts)
 internal/config    environment variables
 web/static         PWA (index.html / app.js / sw.js / manifest / icon)
 ```

@@ -335,6 +335,17 @@ function attachmentUrl(a) {
     return u.pathname;
   } catch (_) { return ''; }
 }
+// 外部画像(avatar・embed の画像)は、サーバーが署名して返す同一オリジンの /api/media URL
+// だけを画像として開く。Webhook が与えた外部 URL は、サーバーが署名しない限り届かない上、
+// CSP(img-src 'self')でもブラウザが直接取得できない。
+function mediaUrl(u) {
+  if (typeof u !== 'string') return '';
+  try {
+    const p = new URL(u, location.origin);
+    if (p.origin !== location.origin || p.pathname !== '/api/media' || p.hash) return '';
+    return p.pathname + p.search;
+  } catch (_) { return ''; }
+}
 function attachmentUrlForFilename(filename, attachments) {
   if (typeof filename !== 'string' || !filename.startsWith('attachment://') || !Array.isArray(attachments)) return '';
   const name = filename.slice('attachment://'.length);
@@ -342,7 +353,7 @@ function attachmentUrlForFilename(filename, attachments) {
   return attachmentUrl(match);
 }
 function imageUrl(raw, attachments) {
-  return attachmentUrlForFilename(raw, attachments) || (safeUrl(raw) ? raw : '');
+  return attachmentUrlForFilename(raw, attachments) || mediaUrl(raw);
 }
 function formatBytes(n) {
   n = Number(n);
@@ -933,8 +944,9 @@ function renderMessage(m) {
 
   const name = m.username || 'noticord';
   const initial = escapeHtml(name.slice(0, 1).toUpperCase());
-  const avatar = safeUrl(m.avatar)
-    ? `<img src="${escapeAttr(m.avatar)}" alt="">`
+  const avatarSrc = mediaUrl(m.avatar);
+  const avatar = avatarSrc
+    ? `<img src="${escapeAttr(avatarSrc)}" alt="">`
     : initial;
 
   let embeds = [];
@@ -956,6 +968,12 @@ function renderMessage(m) {
       </div>
       ${text}${embedHtml}${attachmentsHtml}
     </div>`;
+  // プロキシできない・取得に失敗した avatar は、空の丸ではなくイニシャルに戻す。
+  row.querySelectorAll('.avatar img').forEach((img) => {
+    img.addEventListener('error', () => {
+      img.replaceWith(document.createTextNode(name.slice(0, 1).toUpperCase()));
+    }, { once: true });
+  });
   row.querySelectorAll('.attachment-image').forEach((img) => {
     img.addEventListener('error', () => {
       const failed = img.closest('.attachment')?.querySelector('.attachment-failed');
@@ -991,8 +1009,9 @@ function renderEmbed(e, attachments = []) {
   let inner = '';
 
   if (e.author && e.author.name) {
-    const icon = safeUrl(e.author.icon_url)
-      ? `<img class="embed-author-icon" src="${escapeAttr(e.author.icon_url)}" alt="">` : '';
+    const iconSrc = mediaUrl(e.author.icon_url);
+    const icon = iconSrc
+      ? `<img class="embed-author-icon" src="${escapeAttr(iconSrc)}" alt="">` : '';
     const name = escapeHtml(e.author.name);
     inner += `<div class="embed-author">${icon}${
       safeUrl(e.author.url) ? `<a href="${escapeAttr(e.author.url)}" target="_blank" rel="noopener">${name}</a>` : name
@@ -1024,8 +1043,9 @@ function renderEmbed(e, attachments = []) {
     thumb = `<img class="embed-thumb" loading="lazy" src="${escapeAttr(thumbnail)}" alt="">`;
   }
   if ((e.footer && e.footer.text) || e.timestamp) {
-    const icon = e.footer && safeUrl(e.footer.icon_url)
-      ? `<img class="embed-footer-icon" src="${escapeAttr(e.footer.icon_url)}" alt="">` : '';
+    const iconSrc = e.footer && mediaUrl(e.footer.icon_url);
+    const icon = iconSrc
+      ? `<img class="embed-footer-icon" src="${escapeAttr(iconSrc)}" alt="">` : '';
     const txt = e.footer && e.footer.text ? escapeHtml(e.footer.text) : '';
     const ts = e.timestamp ? `<span class="embed-ts">${escapeHtml(fmtIso(e.timestamp))}</span>` : '';
     const sep = txt && ts ? ' • ' : '';

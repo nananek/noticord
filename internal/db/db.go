@@ -263,6 +263,23 @@ func SetConfig(d *sql.DB, key, value string) error {
 	return err
 }
 
+// EnsureSecret は config[key] に 32 バイトの乱数が無ければ生成して永続化し、その値を返す。
+// INSERT OR IGNORE で原子的に確定するため、複数プロセスが同時に呼んでも同じ値になる。
+func EnsureSecret(d *sql.DB, key string) ([]byte, error) {
+	if _, err := d.Exec("INSERT OR IGNORE INTO config(key,value) VALUES(?,?)", key, randHex(32)); err != nil {
+		return nil, err
+	}
+	v, err := GetConfig(d, key)
+	if err != nil {
+		return nil, err
+	}
+	b, err := hex.DecodeString(v)
+	if err != nil || len(b) != 32 {
+		return nil, fmt.Errorf("config %q does not hold a 32-byte hex secret", key)
+	}
+	return b, nil
+}
+
 // VAPID は Web Push の鍵ペアと subject。
 type VAPID struct {
 	Public  string

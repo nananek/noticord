@@ -64,3 +64,49 @@ INSERT INTO attachments(id,message_id,filename,content_type,size,data,created_at
 		t.Fatalf("migrated attachment = %#v, %v", a, err)
 	}
 }
+
+func TestEnsureSecretIsGeneratedOnceAndPersisted(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "test.db")
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := EnsureSecret(d, "test_secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != 32 {
+		t.Fatalf("secret is %d bytes, want 32", len(first))
+	}
+	again, err := EnsureSecret(d, "test_secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first, again) {
+		t.Fatal("a second call replaced the secret")
+	}
+	other, err := EnsureSecret(d, "other_secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(first, other) {
+		t.Fatal("different keys share a secret")
+	}
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// 再起動後も同じ鍵でなければ、開いたままの画面の署名付き URL が無効になる。
+	d, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	reopened, err := EnsureSecret(d, "test_secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first, reopened) {
+		t.Fatal("secret changed across reopen")
+	}
+}
