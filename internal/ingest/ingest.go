@@ -21,6 +21,7 @@ import (
 	"noticord/internal/broker"
 	"noticord/internal/db"
 	"noticord/internal/discord"
+	"noticord/internal/misskey"
 	"noticord/internal/push"
 )
 
@@ -71,6 +72,8 @@ func (h *Handler) debugf(format string, args ...any) {
 func (h *Handler) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	mux.HandleFunc("POST /api/webhooks/{id}/{token}", h.receive)
+	// Misskey の Webhook URL を変換用の中継を挟まず直接向けられる受け口。
+	mux.HandleFunc("POST /api/webhooks/{id}/{token}/misskey", h.receiveMisskey)
 	mux.HandleFunc("GET /api/webhooks/{id}/{token}", h.info)
 	// Discord 互換: wait=true で得た message_id を後から編集/削除/取得する。
 	mux.HandleFunc("GET /api/webhooks/{id}/{token}/messages/{mid}", h.getMessage)
@@ -262,6 +265,47 @@ func (h *Handler) receive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.deliver(w, r, t, payload, raw, uploads)
+}
+
+// maxMisskeyBody は Misskey 側 Webhook ペイロード(ノート1件+ユーザー情報程度)の
+// 上限。画像バイナリは乗らないので maxBody よりずっと小さく絞る。
+const maxMisskeyBody int64 = 256 << 10 // 256 KiB
+
+// receiveMisskey は Misskey の Webhook(mention/reply/renote/note/follow/followed/
+// unfollow)を直接受け、Discord 互換の Payload に変換してから通常の受信経路に
+// 合流させる。認証は Discord 互換エンドポイントと同じ id/token(URL 自体が
+// 秘匿される発行済みトークン)なので、Misskey 側の X-Misskey-Hook-Secret は
+// 検証しない。
+func (h *Handler) receiveMisskey(w http.ResponseWriter, r *http.Request) {
+	t := h.auth(r.PathValue("id"), r.PathValue("token"))
+	if t == nil {
+		http.Error(w, `{"message":"Unknown Webhook","code":10015}`, http.StatusUnauthorized)
+		return
+	}
+
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxMisskeyBody))
+	if err != nil {
+		writePayloadError(w, err)
+		return
+	}
+	var ev misskey.Event
+	if err := json.Unmarshal(body, &ev); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"message": "invalid misskey payload"})
+		return
+	}
+	payload, err := misskey.ToPayload(ev)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"message": err.Error()})
+		return
+	}
+
+	h.deliver(w, r, t, payload, string(body), nil)
+}
+
+// deliver は受信済みペイロード(Discord 互換 or Misskey から変換済み)の保存・
+// SSE 配信・Web Push 送信を行う(receive / receiveMisskey で共有)。
+func (h *Handler) deliver(w http.ResponseWriter, r *http.Request, t *db.Token, payload discord.Payload, raw string, uploads []uploadedImage) {
 	// 送信者名(embed の要約も含む)と本文を組み立てる。
 	username, body := payload.Notification(firstNonEmpty(t.Name, "noticord"))
 	if strings.TrimSpace(payload.Content) == "" && len(uploads) > 0 {

@@ -138,6 +138,21 @@ curl -X POST "$WEBHOOK_URL?wait=true" \
   -F 'files[0]=@graph.png;type=image/png'
 ```
 
+### Misskey webhook
+
+Point a Misskey user webhook (Settings > Webhook) straight at `<WEBHOOK_URL>/misskey` — no relay needed. The
+same `id`/`token` auth as the Discord-compatible endpoint applies (Misskey's own `X-Misskey-Hook-Secret` isn't
+checked). Supported event types: `mention`, `reply`, `renote`, `note`, `follow`, `followed`, `unfollow`. Each
+delivery becomes one embed (author = the Misskey user with avatar/profile link, title = event label, url = note
+permalink); unsupported/future event types get a `400` so Misskey's delivery log shows the failure instead of
+silently dropping it.
+
+```bash
+curl -X POST "$WEBHOOK_URL/misskey" \
+  -H 'Content-Type: application/json' \
+  -d '{"server":"https://misskey.example","type":"mention","createdAt":1700000000000,"body":{"note":{"id":"abc","text":"@you hi","createdAt":"2023-11-14T22:13:20.000Z","user":{"username":"alice","name":"Alice"}}}}'
+```
+
 ### Editing / deleting messages (Discord-compatible)
 
 Just like Discord webhooks, you can edit or delete later using the `id` (message_id) returned with `?wait=true`.

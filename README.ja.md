@@ -129,6 +129,20 @@ curl -X POST "$WEBHOOK_URL?wait=true" \
   -F 'files[0]=@graph.png;type=image/png'
 ```
 
+### Misskey の Webhook
+
+Misskey のユーザー Webhook(設定 > Webhook)を、中継を挟まず `<発行した WEBHOOK_URL>/misskey` に直接向けられます。
+認証は Discord 互換エンドポイントと同じ id/token(Misskey 側の `X-Misskey-Hook-Secret` は検証しません)。
+対応イベント: `mention` / `reply` / `renote` / `note` / `follow` / `followed` / `unfollow`。それぞれ 1 embed
+に変換します(author = 投稿者/相手ユーザーのアバター・プロフィールリンク、title = イベント名、url = ノートの
+パーマリンク)。未対応の type は `400` を返すので、黙って消えずに Misskey 側の配信ログにエラーとして残ります。
+
+```bash
+curl -X POST "$WEBHOOK_URL/misskey" \
+  -H 'Content-Type: application/json' \
+  -d '{"server":"https://misskey.example","type":"mention","createdAt":1700000000000,"body":{"note":{"id":"abc","text":"@you hi","createdAt":"2023-11-14T22:13:20.000Z","user":{"username":"alice","name":"Alice"}}}}'
+```
+
 ### メッセージの編集・削除(Discord 互換)
 
 Discord の Webhook と同じく、`?wait=true` で受け取った `id`(message_id)を使って後から編集・削除できます。

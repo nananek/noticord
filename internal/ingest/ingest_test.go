@@ -491,6 +491,73 @@ func TestWebhookResponseIsBoundedByStalledDelivery(t *testing.T) {
 	}
 }
 
+// TestMisskeyMentionDeliversEmbed は Misskey の mention Webhook ペイロードを
+// /misskey エンドポイントへ直接送り、Discord 互換 embed に変換されて
+// 履歴に保存されることを確認する。
+func TestMisskeyMentionDeliversEmbed(t *testing.T) {
+	srv, tok := setup(t)
+	url := srv.URL + "/api/webhooks/" + tok.ID + "/" + tok.Token + "/misskey?wait=true"
+
+	payload := `{
+		"server": "https://misskey.example",
+		"hookId": "hook1",
+		"userId": "user1",
+		"eventId": "event1",
+		"createdAt": 1700000000000,
+		"type": "mention",
+		"body": {
+			"note": {
+				"id": "note1",
+				"text": "@you hi there",
+				"createdAt": "2023-11-14T22:13:20.000Z",
+				"user": {
+					"username": "alice",
+					"name": "Alice",
+					"host": null,
+					"avatarUrl": "https://misskey.example/files/avatar.png"
+				}
+			}
+		}
+	}`
+	resp, body := do(t, http.MethodPost, url, payload)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST misskey mention: got %d body=%s", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, `"url":"https://misskey.example/notes/note1"`) {
+		t.Fatalf("embed url missing: %s", body)
+	}
+	if !strings.Contains(body, `"name":"Alice (@alice)"`) {
+		t.Fatalf("embed author missing: %s", body)
+	}
+	if !strings.Contains(body, `"title":"メンションされました"`) {
+		t.Fatalf("embed title missing: %s", body)
+	}
+}
+
+// TestMisskeyUnsupportedTypeRejected は未対応の type を 400 で弾くことを確認する
+// (Misskey 側は 4xx を UnrecoverableError として扱い再送しない)。
+func TestMisskeyUnsupportedTypeRejected(t *testing.T) {
+	srv, tok := setup(t)
+	url := srv.URL + "/api/webhooks/" + tok.ID + "/" + tok.Token + "/misskey"
+
+	resp, _ := do(t, http.MethodPost, url, `{"server":"https://misskey.example","type":"abuseReport","body":{}}`)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("got %d, want 400", resp.StatusCode)
+	}
+}
+
+// TestMisskeyWrongTokenRejected は id/token の認証が Discord 互換エンドポイントと
+// 同様に効くことを確認する。
+func TestMisskeyWrongTokenRejected(t *testing.T) {
+	srv, tok := setup(t)
+	url := srv.URL + "/api/webhooks/" + tok.ID + "/wrong-token/misskey"
+
+	resp, _ := do(t, http.MethodPost, url, `{"type":"mention","body":{"note":{"id":"n","user":{"username":"a"}}}}`)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("got %d, want 401", resp.StatusCode)
+	}
+}
+
 // extract は body から marker 直後の値(次の `"` まで)を取り出す簡易ヘルパ。
 func extract(t *testing.T, body, marker string) string {
 	t.Helper()
