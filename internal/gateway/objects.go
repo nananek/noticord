@@ -16,15 +16,57 @@ type Objects struct {
 	DB       *sql.DB
 	BaseURL  string
 	Identity db.BotIdentity
+	// BotID / BotName は API を呼んでいる Bot の ID と表示名。
+	// 未指定なら既定の Bot(application ID と "noticord")を使う。
+	BotID   string
+	BotName string
 }
 
-// NewObjects は永続化済みの Bot ID を読み込んだ変換器を返す。
+// NewObjects は既定の Bot を対象にした変換器を返す。
 func NewObjects(d *sql.DB, baseURL string) (*Objects, error) {
 	id, err := db.LoadBotIdentity(d)
 	if err != nil {
 		return nil, err
 	}
-	return &Objects{DB: d, BaseURL: baseURL, Identity: id}, nil
+	bot, err := db.GetDefaultBot(d)
+	if err != nil {
+		return nil, err
+	}
+	o := &Objects{DB: d, BaseURL: baseURL, Identity: id, BotID: id.ApplicationID, BotName: "noticord"}
+	if bot != nil {
+		o.BotID = bot.ID
+		o.Identity.ApplicationID = bot.ID
+		o.Identity.BotUserID = bot.ID
+		if bot.Name != "" {
+			o.BotName = bot.Name
+		}
+	}
+	return o, nil
+}
+
+// NewObjectsForBot は指定した Bot を対象にした変換器を返す。
+// application ID と bot user ID はその Bot の ID になる。
+func NewObjectsForBot(d *sql.DB, baseURL string, bot *db.Bot) (*Objects, error) {
+	id, err := db.LoadBotIdentity(d)
+	if err != nil {
+		return nil, err
+	}
+	if bot != nil {
+		id.ApplicationID = bot.ID
+		id.BotUserID = bot.ID
+	}
+	o := &Objects{DB: d, BaseURL: baseURL, Identity: id, BotID: id.ApplicationID, BotName: "noticord"}
+	if bot != nil && bot.Name != "" {
+		o.BotName = bot.Name
+	}
+	return o, nil
+}
+
+func (o *Objects) botName() string {
+	if o.BotName != "" {
+		return o.BotName
+	}
+	return "noticord"
 }
 
 // UserObject は任意のユーザーを Discord の user オブジェクトにする。
@@ -55,7 +97,7 @@ func (o *Objects) UserObject(id, username string) map[string]any {
 
 // BotUser は Bot 自身の user オブジェクトを返す。
 func (o *Objects) BotUser() map[string]any {
-	u := o.UserObject(o.Identity.BotUserID, "noticord")
+	u := o.UserObject(o.Identity.BotUserID, o.botName())
 	u["bot"] = true
 	u["mfa_enabled"] = true
 	return u
@@ -65,7 +107,7 @@ func (o *Objects) BotUser() map[string]any {
 func (o *Objects) Application() map[string]any {
 	return map[string]any{
 		"id":                             o.Identity.ApplicationID,
-		"name":                           "noticord",
+		"name":                           o.botName(),
 		"icon":                           nil,
 		"description":                    "noticord Discord-compatible bot",
 		"rpc_origins":                    []string{},
@@ -268,10 +310,14 @@ func rawJSONArray(s string) json.RawMessage {
 func (o *Objects) MessageObject(m *db.Message) map[string]any {
 	authorID := m.AuthorID
 	author := map[string]any(nil)
-	if authorID == o.Identity.BotUserID {
-		author = o.BotUser()
-	} else if authorID != "" {
-		u := o.UserObject(authorID, m.Username)
+	if authorID != "" {
+		// Bot が投稿したメッセージ。削除後も表示名が残るよう、メッセージ側の
+		// username をそのまま使う(既定の Bot は "noticord")。
+		name := m.Username
+		if name == "" {
+			name = "noticord"
+		}
+		u := o.UserObject(authorID, name)
 		u["bot"] = true
 		author = u
 	} else {
@@ -349,8 +395,9 @@ func (o *Objects) MessageObject(m *db.Message) map[string]any {
 	if m.TokenID != "" {
 		obj["webhook_id"] = m.TokenID
 	}
-	if m.AuthorID == o.Identity.BotUserID {
-		obj["application_id"] = o.Identity.ApplicationID
+	if m.AuthorID != "" {
+		// application ID は投稿した Bot の ID(従来の規約と同じ)。
+		obj["application_id"] = m.AuthorID
 	}
 	return obj
 }

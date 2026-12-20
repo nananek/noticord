@@ -512,6 +512,43 @@
     .bot-info dt { color: var(--muted); }
     .bot-info dd { margin: 0; word-break: break-all; font-family: ui-monospace, Menlo, Consolas, monospace; }
     .bot-token-box { margin: 8px 0; }
+    .modal-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    .modal-head h2 { margin: 0; flex: 1; min-width: 0; }
+    .modal-lg { width: min(100%, 760px); }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 8px;
+      margin: 0 0 16px;
+    }
+    .tabs .tab {
+      background: transparent;
+      color: var(--muted);
+      border-color: transparent;
+      padding: 8px 12px;
+      min-height: 44px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .tabs .tab:hover:not(:disabled) { background: var(--surface-alt); color: var(--fg); }
+    .tabs .tab[aria-selected="true"] {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--line);
+    }
+    .tab-panel { min-width: 0; }
+    .bot-item { border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+    .bot-id {
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+      font-size: 14px;
+      color: var(--muted);
+      word-break: break-all;
+    }
+    .bot-status { font-size: 14px; color: var(--muted); }
+    .bot-actions { margin-top: 8px; }
+    #botIdList .passkey-item { padding: 8px 16px; }
 
     /* メッセージの components(ボタン) */
     .components { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
@@ -763,22 +800,13 @@
         <div id="channelList"></div>
       </div>
       <div class="foot">
-        <button id="notifSettingsBtn" type="button" class="secondary wide">
+        <button id="appSettingsBtn" type="button" class="secondary wide">
           <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path><path d="M13.7 21a2 2 0 0 1-3.4 0"></path>
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.5 1z"></path>
           </svg>
-          <span data-i18n="notif.settings">通知設定</span>
+          <span data-i18n="app_settings.open">設定</span>
         </button>
-        <button id="securityBtn" type="button" class="secondary wide">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-            <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"></path><path d="m9 12 2 2 4-4"></path>
-          </svg>
-          <span data-i18n="security.title">セキュリティ</span>
-        </button>
-        <div class="account-row">
-          <span id="currentUsername" class="account-name grow"></span>
-          <button id="logoutBtn" type="button" class="ghost hidden" data-i18n="logout">ログアウト</button>
-        </div>
       </div>
     </aside>
 
@@ -884,92 +912,130 @@
     </div>
   </div>
 
-  <!-- セキュリティ設定モーダル -->
-  <div id="securityModal" class="modal-bg hidden">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="securityTitle">
-      <h2 id="securityTitle" data-i18n="security.title">セキュリティ</h2>
-      <p class="muted" data-i18n="security.account_desc">ログイン中のユーザー</p>
-      <p class="row"><strong id="securityUsername"></strong></p>
-
-      <div class="security-section">
-        <h3 data-i18n="security.passkeys_heading">パスキー</h3>
-        <p class="muted" data-i18n="security.passkeys_desc">登録したパスキーで、パスワードなしでログインできます。</p>
-        <div id="passkeyUnavailable" class="security-note hidden" data-i18n="security.unavailable">パスキーはサーバーで設定されていません。NOTICORD_ORIGIN を設定して再起動してください。</div>
-        <div id="passkeyBrowserUnsupported" class="security-note hidden" data-i18n="security.browser_unsupported">このブラウザはパスキーに対応していません。</div>
-        <div id="securityError" class="error-text" role="alert" aria-live="assertive"></div>
-        <ul id="passkeyList" class="passkey-list"></ul>
-
-        <div class="field">
-          <label for="newPasskeyName" data-i18n="security.passkey_name_label">パスキーの名前(任意)</label>
-          <input id="newPasskeyName" maxlength="100" autocomplete="off">
-        </div>
-        <div class="field">
-          <label for="newPasskeyPassword" data-i18n="security.current_password_label">現在のパスワード</label>
-          <input id="newPasskeyPassword" type="password" autocomplete="current-password">
-        </div>
-        <div class="row wrap">
-          <button id="addPasskeyBtn" type="button" data-i18n="security.add_button">パスキーを追加</button>
-        </div>
+  <!-- 設定モーダル(セキュリティ / Bot / 端末 / 通知 / 接続情報) -->
+  <div id="appSettingsModal" class="modal-bg hidden">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="appSettingsTitle">
+      <div class="modal-head">
+        <h2 id="appSettingsTitle" data-i18n="app_settings.title">設定</h2>
+        <button type="button" class="ghost icon-btn" data-close-modal
+          aria-label="閉じる" data-i18n-aria-label="common.close">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M6 6l12 12"></path><path d="M18 6 6 18"></path>
+          </svg>
+        </button>
+      </div>
+      <div class="tabs" role="tablist" aria-label="設定の分類" data-i18n-aria-label="app_settings.tabs_label">
+        <button type="button" role="tab" id="settingsTab-security" class="tab"
+          aria-selected="true" aria-controls="settingsPanel-security" tabindex="0"
+          data-settings-tab="security" data-i18n="app_settings.tab_security">セキュリティ</button>
+        <button type="button" role="tab" id="settingsTab-bots" class="tab"
+          aria-selected="false" aria-controls="settingsPanel-bots" tabindex="-1"
+          data-settings-tab="bots" data-i18n="app_settings.tab_bots">Bot</button>
+        <button type="button" role="tab" id="settingsTab-devices" class="tab"
+          aria-selected="false" aria-controls="settingsPanel-devices" tabindex="-1"
+          data-settings-tab="devices" data-i18n="app_settings.tab_devices">端末</button>
+        <button type="button" role="tab" id="settingsTab-notifications" class="tab"
+          aria-selected="false" aria-controls="settingsPanel-notifications" tabindex="-1"
+          data-settings-tab="notifications" data-i18n="app_settings.tab_notifications">通知</button>
+        <button type="button" role="tab" id="settingsTab-connection" class="tab"
+          aria-selected="false" aria-controls="settingsPanel-connection" tabindex="-1"
+          data-settings-tab="connection" data-i18n="app_settings.tab_connection">接続情報</button>
       </div>
 
-      <div class="security-section">
-        <h3 data-i18n="security.devices_heading">連携済み端末</h3>
-        <p class="muted" data-i18n="security.devices_desc">アプリからログインした端末です。失効するとその端末のトークンは使えなくなります。</p>
-        <ul id="deviceList" class="passkey-list"></ul>
-      </div>
+      <section id="settingsPanel-security" class="tab-panel" role="tabpanel" aria-labelledby="settingsTab-security">
+        <p class="muted" data-i18n="security.account_desc">ログイン中のユーザー</p>
+        <p class="row"><strong id="securityUsername"></strong></p>
 
-      <div class="security-section">
-        <h3 data-i18n="security.bot_heading">Bot</h3>
+        <div class="security-section">
+          <h3 data-i18n="security.passkeys_heading">パスキー</h3>
+          <p class="muted" data-i18n="security.passkeys_desc">登録したパスキーで、パスワードなしでログインできます。</p>
+          <div id="passkeyUnavailable" class="security-note hidden" data-i18n="security.unavailable">パスキーはサーバーで設定されていません。NOTICORD_ORIGIN を設定して再起動してください。</div>
+          <div id="passkeyBrowserUnsupported" class="security-note hidden" data-i18n="security.browser_unsupported">このブラウザはパスキーに対応していません。</div>
+          <div id="securityError" class="error-text" role="alert" aria-live="assertive"></div>
+          <ul id="passkeyList" class="passkey-list"></ul>
+
+          <div class="field">
+            <label for="newPasskeyName" data-i18n="security.passkey_name_label">パスキーの名前(任意)</label>
+            <input id="newPasskeyName" maxlength="100" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="newPasskeyPassword" data-i18n="security.current_password_label">現在のパスワード</label>
+            <input id="newPasskeyPassword" type="password" autocomplete="current-password">
+          </div>
+          <div class="row wrap">
+            <button id="addPasskeyBtn" type="button" data-i18n="security.add_button">パスキーを追加</button>
+          </div>
+        </div>
+
+        <div class="security-section">
+          <h3 data-i18n="security.login_heading">ログイン</h3>
+          <p class="muted" data-i18n="security.login_desc">この端末のセッションからログアウトします。</p>
+          <div class="row wrap">
+            <button id="logoutBtn" type="button" class="secondary hidden" data-i18n="logout">ログアウト</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="settingsPanel-bots" class="tab-panel hidden" role="tabpanel" aria-labelledby="settingsTab-bots">
         <p class="muted" data-i18n="security.bot_desc">Discord 互換の Bot API と Gateway です。Bot ライブラリや AI クライアントには base URL と Bot トークンを設定します。</p>
-        <div id="botTokenStatus" class="muted"></div>
+        <div class="field">
+          <label for="newBotName" data-i18n="bots.new_name_label">新しい Bot の名前</label>
+          <div class="row wrap">
+            <input id="newBotName" class="grow" maxlength="100" autocomplete="off"
+              placeholder="例: 通知アシスタント" data-i18n-ph="bots.new_name_ph">
+            <button id="createBotBtn" type="button" data-i18n="bots.create">Bot を作成</button>
+          </div>
+          <p id="botError" class="error-text" role="alert" aria-live="assertive"></p>
+        </div>
         <div id="botTokenOnce" class="security-note hidden bot-token-box">
-          <div data-i18n="security.bot_token_once">このトークンは一度だけ表示されます。今すぐコピーしてください。</div>
+          <div id="botTokenOnceLabel" data-i18n="security.bot_token_once">このトークンは一度だけ表示されます。今すぐコピーしてください。</div>
           <div class="url" id="botTokenValue"></div>
           <button id="botTokenCopyBtn" type="button" class="secondary" data-i18n="common.copy">コピー</button>
         </div>
-        <div class="row wrap">
-          <button id="botTokenIssueBtn" type="button" data-i18n="security.bot_token_issue">トークンを発行</button>
-          <button id="botTokenRevokeBtn" type="button" class="danger" data-i18n="security.bot_token_revoke">トークンを失効</button>
+        <ul id="botList" class="passkey-list"></ul>
+      </section>
+
+      <section id="settingsPanel-devices" class="tab-panel hidden" role="tabpanel" aria-labelledby="settingsTab-devices">
+        <h3 data-i18n="security.devices_heading">連携済み端末</h3>
+        <p class="muted" data-i18n="security.devices_desc">アプリからログインした端末です。失効するとその端末のトークンは使えなくなります。</p>
+        <ul id="deviceList" class="passkey-list"></ul>
+      </section>
+
+      <section id="settingsPanel-notifications" class="tab-panel hidden" role="tabpanel" aria-labelledby="settingsTab-notifications">
+        <div class="sheet-head">
+          <h3 data-i18n="notif.settings">通知設定</h3>
+          <span id="notifDotSheet" class="status off" data-i18n="notif.label">通知</span>
         </div>
+        <div id="pushGuide" class="push-guide hidden"></div>
+        <div class="row wrap sheet-actions">
+          <button id="enableBtn" type="button" class="secondary grow" data-i18n="notif.enable">通知を有効化</button>
+          <button id="disableBtn" type="button" class="secondary grow hidden" data-i18n="notif.disable">通知を無効化</button>
+          <button id="testBtn" type="button" class="ghost" title="テスト通知を送信" data-i18n-title="notif.test"
+            aria-label="テスト通知を送信" data-i18n-aria-label="notif.test">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="m22 2-7 20-4-9-9-4z"></path><path d="M22 2 11 13"></path>
+            </svg>
+            <span data-i18n="notif.test_label">テスト</span>
+          </button>
+        </div>
+        <label class="switch-row" for="soundToggle">
+          <span data-i18n="notif.sound">通知音</span>
+          <input type="checkbox" id="soundToggle" class="switch">
+        </label>
+      </section>
+
+      <section id="settingsPanel-connection" class="tab-panel hidden" role="tabpanel" aria-labelledby="settingsTab-connection">
+        <h3 data-i18n="connection.heading">接続情報</h3>
+        <p class="muted" data-i18n="connection.desc">Bot ライブラリや AI クライアントに設定する値です。</p>
         <dl class="bot-info">
           <dt data-i18n="security.bot_base_url">Base URL</dt><dd id="botBaseUrl"></dd>
-          <dt data-i18n="security.bot_application_id">Application ID</dt><dd id="botApplicationId"></dd>
-          <dt data-i18n="security.bot_guild_id">Guild ID</dt><dd id="botGuildId"></dd>
           <dt data-i18n="security.bot_gateway_url">Gateway URL</dt><dd id="botGatewayUrl"></dd>
+          <dt data-i18n="security.bot_guild_id">Guild ID</dt><dd id="botGuildId"></dd>
         </dl>
-        <div class="row wrap">
-          <span class="grow"></span>
-          <button type="button" class="ghost" data-close-modal data-i18n="common.close">閉じる</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- 通知設定ボトムシート -->
-  <div id="notifSheet" class="modal-bg sheet-bg hidden">
-    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="notifSheetTitle">
-      <div class="sheet-head">
-        <h2 id="notifSheetTitle" data-i18n="notif.settings">通知設定</h2>
-        <span id="notifDotSheet" class="status off" data-i18n="notif.label">通知</span>
-        <span class="grow"></span>
-        <button type="button" class="ghost" data-close-modal data-i18n="common.close">閉じる</button>
-      </div>
-      <div id="pushGuide" class="push-guide hidden"></div>
-      <div class="row wrap sheet-actions">
-        <button id="enableBtn" type="button" class="secondary grow" data-i18n="notif.enable">通知を有効化</button>
-        <button id="disableBtn" type="button" class="secondary grow hidden" data-i18n="notif.disable">通知を無効化</button>
-        <button id="testBtn" type="button" class="ghost" title="テスト通知を送信" data-i18n-title="notif.test"
-          aria-label="テスト通知を送信" data-i18n-aria-label="notif.test">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-            <path d="m22 2-7 20-4-9-9-4z"></path><path d="M22 2 11 13"></path>
-          </svg>
-          <span data-i18n="notif.test_label">テスト</span>
-        </button>
-      </div>
-      <label class="switch-row" for="soundToggle">
-        <span data-i18n="notif.sound">通知音</span>
-        <input type="checkbox" id="soundToggle" class="switch">
-      </label>
+        <h3 data-i18n="connection.bot_ids_heading">Bot ID(Application ID)</h3>
+        <p class="muted" data-i18n="connection.bot_ids_desc">各 Bot の ID は application ID と bot user ID に共通です。</p>
+        <ul id="botIdList" class="passkey-list"></ul>
+      </section>
     </div>
   </div>
 

@@ -149,11 +149,11 @@ cloudflared only starts when the profile is enabled. Requests from the tailnet a
 #### Register a passkey
 
 1. Sign in to the admin screen with your username and password.
-2. Open **Security** at the bottom of the sidebar.
+2. Open **Settings** at the bottom of the sidebar and select the **Security** tab.
 3. Enter your current password and an optional name, then choose **Add passkey**.
 4. Follow the browser prompt to create the passkey.
 
-After registration you can sign in from **Sign in with a passkey** or from the username field's autofill. You can rename a passkey on the Security screen; deleting one requires your current password. When `NOTICORD_ORIGIN` is not configured, the Security screen explains that passkeys need configuration and disables adding one.
+After registration you can sign in from **Sign in with a passkey** or from the username field's autofill. You can rename a passkey in the Security tab of Settings; deleting one requires your current password. When `NOTICORD_ORIGIN` is not configured, the Security tab explains that passkeys need configuration and disables adding one.
 
 ### 5. Start
 
@@ -168,13 +168,13 @@ docker compose up -d --build
 
 1. Open the admin screen over the tailnet, sign in with your username and password (or a passkey), and
    **Add to Home Screen** to install the PWA.
-2. Open **Notifications** at the bottom of the sidebar and tap **"Enable notifications"** → grant permission.
-   Enable it on multiple devices to receive on all of them. The same panel also lets you send a test
+2. Open **Settings** at the bottom of the sidebar, select the **Notifications** tab, and tap **"Enable notifications"** → grant permission.
+   Enable it on multiple devices to receive on all of them. The same tab also lets you send a test
    notification and toggle the notification sound on/off.
 3. Create a Discord-compatible URL with "Issue URL" and paste it into the Discord Webhook target of the sending service.
 4. Incoming notifications appear as OS notifications + in the history. Embeds (title / description / fields /
    image / footer / color / basic Markdown) are rendered.
-5. Manage passkeys, linked devices, and Bot tokens, view the signed-in user name, and log out from the bottom of the sidebar.
+5. Manage passkeys, linked devices, and bots, and log out from the tabs in Settings. Create multiple named bots in the **Bots** tab; each can be renamed, have its token reissued, or be deleted. A token plaintext is shown only once when created or reissued.
 
 ### Discord compatibility
 
@@ -243,7 +243,7 @@ After that, `Authorization: Bearer <device token>` authenticates the admin API (
 checks (Origin / Sec-Fetch-Site) do not apply to it. It is separate from the Bot API token (`Bot <token>` on
 `/api/v10`) and the two cannot be mixed.
 
-Linked devices are listed in the security screen (name, issued at, last used) and can be revoked there.
+Linked devices are listed in the **Devices** tab of Settings (name, issued at, last used) and can be revoked there.
 A revoked token stops working immediately. The last-used time is updated on authentication, but only when
 more than an hour has passed since the last update to keep writes down.
 

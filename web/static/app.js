@@ -48,6 +48,47 @@ const I18N = {
     'common.save': 'Save',
     'common.delete': 'Delete',
     'common.copy': 'Copy',
+    'app_settings.open': 'Settings',
+    'app_settings.title': 'Settings',
+    'app_settings.tabs_label': 'Settings sections',
+    'app_settings.tab_security': 'Security',
+    'app_settings.tab_bots': 'Bots',
+    'app_settings.tab_devices': 'Devices',
+    'app_settings.tab_notifications': 'Notifications',
+    'app_settings.tab_connection': 'Connection',
+    'security.login_heading': 'Login',
+    'security.login_desc': 'Sign out of the session on this device.',
+    'bots.new_name_label': 'New bot name',
+    'bots.new_name_ph': 'e.g. Alert helper',
+    'bots.create': 'Create bot',
+    'bots.empty': 'No bots yet.',
+    'bots.name_aria': 'Bot name',
+    'bots.id_label': 'Bot ID',
+    'bots.token_issued': 'Token issued',
+    'bots.token_none': 'No token',
+    'bots.token_issued_at': 'Issued',
+    'bots.save_name': 'Rename',
+    'bots.reissue': 'Reissue token',
+    'bots.issue': 'Issue token',
+    'bots.delete': 'Delete',
+    'bots.default_badge': 'Default',
+    'bots.confirm_reissue': 'Reissue the token for "{name}"? Its old token stops working and its Gateway connection is closed.',
+    'bots.confirm_delete': 'Delete the bot "{name}"? Its token stops working and its Gateway connection is closed. Past messages remain.',
+    'bots.created': 'Bot created',
+    'bots.renamed': 'Bot renamed',
+    'bots.deleted': 'Bot deleted',
+    'bots.token_issued_toast': 'Token issued for {name}',
+    'bots.token_once_for': 'Token for {name} — shown only once. Copy it now.',
+    'bots.name_required': 'Enter a bot name',
+    'bots.name_too_long': 'The bot name is too long',
+    'bots.create_failed': 'Could not create the bot',
+    'bots.rename_failed': 'Could not rename the bot',
+    'bots.delete_failed': 'Could not delete the bot',
+    'bots.token_failed': 'Could not update the bot token',
+    'connection.heading': 'Connection info',
+    'connection.desc': 'Values used by your bot library or AI client.',
+    'connection.bot_ids_heading': 'Bot IDs (Application ID)',
+    'connection.bot_ids_desc': 'Each bot ID is used as both its application ID and bot user ID.',
     'created.heading': 'Created #{name}',
     'created.desc': "A Webhook URL for this channel has been issued. Paste it into the Discord webhook target of the sending service.",
     'created.copy': 'Copy URL',
@@ -227,6 +268,47 @@ const I18N = {
     'common.save': '保存',
     'common.delete': '削除',
     'common.copy': 'コピー',
+    'app_settings.open': '設定',
+    'app_settings.title': '設定',
+    'app_settings.tabs_label': '設定の分類',
+    'app_settings.tab_security': 'セキュリティ',
+    'app_settings.tab_bots': 'Bot',
+    'app_settings.tab_devices': '端末',
+    'app_settings.tab_notifications': '通知',
+    'app_settings.tab_connection': '接続情報',
+    'security.login_heading': 'ログイン',
+    'security.login_desc': 'この端末のセッションからログアウトします。',
+    'bots.new_name_label': '新しい Bot の名前',
+    'bots.new_name_ph': '例: 通知アシスタント',
+    'bots.create': 'Bot を作成',
+    'bots.empty': 'Bot はまだありません。',
+    'bots.name_aria': 'Bot の名前',
+    'bots.id_label': 'Bot ID',
+    'bots.token_issued': 'トークン発行済み',
+    'bots.token_none': 'トークン未発行',
+    'bots.token_issued_at': '発行日時',
+    'bots.save_name': '名前を変更',
+    'bots.reissue': 'トークンを再発行',
+    'bots.issue': 'トークンを発行',
+    'bots.delete': '削除',
+    'bots.default_badge': '既定',
+    'bots.confirm_reissue': '「{name}」のトークンを再発行しますか？旧トークンは使えなくなり、Gateway 接続も切れます。',
+    'bots.confirm_delete': 'Bot「{name}」を削除しますか？トークンは使えなくなり、Gateway 接続も切れます。過去のメッセージは残ります。',
+    'bots.created': 'Bot を作成しました',
+    'bots.renamed': 'Bot の名前を変更しました',
+    'bots.deleted': 'Bot を削除しました',
+    'bots.token_issued_toast': '{name} のトークンを発行しました',
+    'bots.token_once_for': '{name} のトークンです。一度だけ表示されるので、今すぐコピーしてください。',
+    'bots.name_required': 'Bot の名前を入力してください',
+    'bots.name_too_long': 'Bot の名前が長すぎます',
+    'bots.create_failed': 'Bot を作成できませんでした',
+    'bots.rename_failed': 'Bot の名前を変更できませんでした',
+    'bots.delete_failed': 'Bot を削除できませんでした',
+    'bots.token_failed': 'Bot トークンを更新できませんでした',
+    'connection.heading': '接続情報',
+    'connection.desc': 'Bot ライブラリや AI クライアントに設定する値です。',
+    'connection.bot_ids_heading': 'Bot ID(Application ID)',
+    'connection.bot_ids_desc': '各 Bot の ID は application ID と bot user ID に共通です。',
     'created.heading': '#{name} を作成しました',
     'created.desc': 'このチャンネル宛の Webhook URL を発行しました。送信元サービスの Discord Webhook 先に貼り付けてください。',
     'created.copy': 'URL をコピー',
@@ -809,8 +891,6 @@ function updatePasskeyUi() {
 
 function updateAccountUi() {
   const name = state.username || '';
-  const cur = $('currentUsername');
-  if (cur) cur.textContent = name;
   const sec = $('securityUsername');
   if (sec) sec.textContent = name;
 }
@@ -936,18 +1016,57 @@ async function loginWithPasskey() {
   }
 }
 
-// ---- セキュリティ設定(パスキー管理) ----
+// ---- 設定モーダル(パスキー管理・タブ切替) ----
 function showSecurityError(msg) {
-  $('securityError').textContent = msg || '';
+  const el = $('securityError');
+  if (el) el.textContent = msg || '';
 }
 
-async function openSecurity() {
+const settingsTabNames = ['security', 'bots', 'devices', 'notifications', 'connection'];
+
+function switchSettingsTab(name, focusTab) {
+  if (!settingsTabNames.includes(name)) name = 'security';
+  document.querySelectorAll('[data-settings-tab]').forEach((btn) => {
+    const selected = btn.getAttribute('data-settings-tab') === name;
+    btn.setAttribute('aria-selected', selected ? 'true' : 'false');
+    btn.tabIndex = selected ? 0 : -1;
+    if (selected && focusTab) btn.focus();
+  });
+  for (const n of settingsTabNames) {
+    const panel = $('settingsPanel-' + n);
+    if (panel) panel.classList.toggle('hidden', n !== name);
+  }
+  if (name === 'notifications') refreshNotifStatus();
+}
+
+function wireSettingsTabs() {
+  const tabs = Array.from(document.querySelectorAll('[data-settings-tab]'));
+  tabs.forEach((btn, i) => {
+    btn.onclick = () => switchSettingsTab(btn.getAttribute('data-settings-tab'));
+    btn.addEventListener('keydown', (e) => {
+      let next = -1;
+      if (e.key === 'ArrowRight') next = (i + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = tabs.length - 1;
+      if (next < 0) return;
+      e.preventDefault();
+      switchSettingsTab(tabs[next].getAttribute('data-settings-tab'), true);
+    });
+  });
+}
+
+async function openAppSettings(tab) {
   showSecurityError('');
+  const be = $('botError');
+  if (be) be.textContent = '';
   $('newPasskeyPassword').value = '';
-  $('botTokenOnce').classList.add('hidden');
+  hideBotTokenOnce();
   updateAccountUi();
-  openModal('securityModal');
-  await Promise.all([loadPasskeys(), loadBotInfo(), loadDevices()]);
+  openModal('appSettingsModal');
+  switchSettingsTab(tab || 'security');
+  await Promise.all([loadPasskeys(), loadDevices(), loadBots(), loadConnectionInfo()]);
+  if (tab === 'notifications') refreshNotifStatus();
 }
 
 // ---- 連携済み端末(アプリ認証のデバイストークン) ----
@@ -969,6 +1088,7 @@ function renderDeviceList() {
   if (!deviceState.tokens.length) {
     const li = document.createElement('li');
     li.className = 'passkey-empty';
+    li.textContent = tr('security.devices_empty');
     list.appendChild(li);
     return;
   }
@@ -983,16 +1103,20 @@ function deviceItem(d) {
   row.className = 'passkey-row';
   const name = document.createElement('strong');
   name.className = 'grow';
+  name.textContent = d.device_name || tr('security.device_unnamed');
   const revokeBtn = document.createElement('button');
   revokeBtn.type = 'button';
   revokeBtn.className = 'danger';
+  revokeBtn.textContent = tr('security.device_revoke');
   revokeBtn.onclick = () => revokeDevice(d);
   row.append(name, revokeBtn);
 
   const meta = document.createElement('div');
   meta.className = 'passkey-meta';
   const issued = document.createElement('span');
+  issued.textContent = `${tr('security.device_issued_label')}: ${fmtTime(d.created_at)}`;
   const last = document.createElement('span');
+  last.textContent = `${tr('security.device_last_used_label')}: ${d.last_used_at ? fmtTime(d.last_used_at) : tr('security.never')}`;
   meta.append(issued, last);
 
   li.append(row, meta);
@@ -1000,12 +1124,14 @@ function deviceItem(d) {
 }
 
 async function revokeDevice(d) {
-  showSecurityError('');
+  if (!confirm(tr('security.device_revoke_confirm'))) return;
   let res;
   try {
     res = await api('/api/device-tokens/' + encodeURIComponent(d.id), { method: 'DELETE' });
-  } catch (_) { showSecurityError(tr('login.network')); return; }
+  } catch (_) { toast(tr('login.network')); return; }
+  if (!res.ok) { toast(tr('security.device_revoke_failed')); return; }
   await loadDevices();
+  toast(tr('security.device_revoked'));
 }
 
 async function loadPasskeys() {
@@ -1244,63 +1370,234 @@ async function addPasskey() {
   }
 }
 
-// ---- Bot 設定(トークンと接続情報) ----
-let botInfo = {};
+// ---- Bot 管理(Bot 一覧・トークン・接続情報) ----
+let botsState = [];
+let connectionInfo = {};
 
-function renderBotInfo(data) {
-  botInfo = data || {};
-  $('botBaseUrl').textContent = botInfo.base_url || '';
-  $('botApplicationId').textContent = botInfo.application_id || '';
-  $('botGuildId').textContent = botInfo.guild_id || '';
-  $('botGatewayUrl').textContent = botInfo.gateway_url || '';
-  const status = $('botTokenStatus');
-  if (botInfo.has_token) {
-    const at = botInfo.token_issued_at ? fmtTime(botInfo.token_issued_at) : '';
-    status.textContent = tr('security.bot_token_issued') + (at ? ` (${tr('security.bot_token_issued_at')}: ${at})` : '');
-  } else {
-    status.textContent = tr('security.bot_token_none');
-  }
-  $('botTokenIssueBtn').textContent = tr(botInfo.has_token ? 'security.bot_token_reissue' : 'security.bot_token_issue');
-  $('botTokenRevokeBtn').classList.toggle('hidden', !botInfo.has_token);
+function showBotError(msg) {
+  const el = $('botError');
+  if (el) el.textContent = msg || '';
 }
 
-async function loadBotInfo() {
+function hideBotTokenOnce() {
+  const box = $('botTokenOnce');
+  if (box) box.classList.add('hidden');
+  const val = $('botTokenValue');
+  if (val) val.textContent = '';
+  const label = $('botTokenOnceLabel');
+  if (label) label.textContent = tr('security.bot_token_once');
+}
+
+function showBotToken(token, name) {
+  const box = $('botTokenOnce');
+  const val = $('botTokenValue');
+  const label = $('botTokenOnceLabel');
+  if (!box || !val) return;
+  if (label) label.textContent = name ? tr('bots.token_once_for', { name }) : tr('security.bot_token_once');
+  val.textContent = token || '';
+  box.classList.remove('hidden');
+  const copyBtn = $('botTokenCopyBtn');
+  if (copyBtn) copyBtn.onclick = () => copyText(token || '');
+}
+
+async function loadConnectionInfo() {
   try {
     const res = await api('/api/bot');
     if (!res.ok) return;
-    renderBotInfo(await res.json());
-  } catch (_) { /* 未ログイン等は api() 側で処理 */ }
+    connectionInfo = await res.json();
+    $('botBaseUrl').textContent = connectionInfo.base_url || '';
+    $('botGatewayUrl').textContent = connectionInfo.gateway_url || '';
+    $('botGuildId').textContent = connectionInfo.guild_id || '';
+  } catch (_) { /* api() 側で処理 */ }
 }
 
-async function issueBotToken() {
-  showSecurityError('');
-  if (botInfo.has_token && !confirm(tr('security.bot_confirm_reissue'))) return;
+function renderBotIdList() {
+  const list = $('botIdList');
+  if (!list) return;
+  list.innerHTML = '';
+  if (!botsState.length) {
+    const li = document.createElement('li');
+    li.className = 'passkey-empty';
+    li.textContent = tr('bots.empty');
+    list.appendChild(li);
+    return;
+  }
+  for (const b of botsState) {
+    const li = document.createElement('li');
+    li.className = 'passkey-item';
+    const name = document.createElement('strong');
+    name.textContent = b.name || '';
+    const id = document.createElement('div');
+    id.className = 'bot-id';
+    id.textContent = b.id || '';
+    li.append(name, id);
+    list.appendChild(li);
+  }
+}
+
+function renderBotList() {
+  const list = $('botList');
+  if (!list) return;
+  list.innerHTML = '';
+  if (!botsState.length) {
+    const li = document.createElement('li');
+    li.className = 'passkey-empty';
+    li.textContent = tr('bots.empty');
+    list.appendChild(li);
+    renderBotIdList();
+    return;
+  }
+  for (const b of botsState) list.appendChild(botItem(b));
+  renderBotIdList();
+}
+
+function botItem(b) {
+  const li = document.createElement('li');
+  li.className = 'passkey-item';
+
+  const row = document.createElement('div');
+  row.className = 'passkey-row';
+  const nameInput = document.createElement('input');
+  nameInput.type = 'text';
+  nameInput.maxLength = 100;
+  nameInput.value = b.name || '';
+  nameInput.setAttribute('aria-label', tr('bots.name_aria'));
+  const renameBtn = document.createElement('button');
+  renameBtn.type = 'button';
+  renameBtn.className = 'secondary';
+  renameBtn.textContent = tr('bots.save_name');
+  renameBtn.onclick = () => renameBot(b.id, nameInput.value);
+  row.append(nameInput, renameBtn);
+
+  const meta = document.createElement('div');
+  meta.className = 'passkey-meta';
+  const idSpan = document.createElement('span');
+  idSpan.className = 'bot-id';
+  idSpan.textContent = `${tr('bots.id_label')}: ${b.id}`;
+  const status = document.createElement('span');
+  status.className = 'bot-status';
+  if (b.has_token) {
+    const at = b.token_issued_at ? fmtTime(b.token_issued_at) : '';
+    status.textContent = tr('bots.token_issued') + (at ? ` (${tr('bots.token_issued_at')}: ${at})` : '');
+  } else {
+    status.textContent = tr('bots.token_none');
+  }
+  meta.append(idSpan, status);
+  if (b.is_default) {
+    const badge = document.createElement('span');
+    badge.className = 'muted';
+    badge.textContent = tr('bots.default_badge');
+    meta.append(badge);
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'row wrap bot-actions';
+  const reissueBtn = document.createElement('button');
+  reissueBtn.type = 'button';
+  reissueBtn.className = 'secondary';
+  reissueBtn.textContent = tr(b.has_token ? 'bots.reissue' : 'bots.issue');
+  reissueBtn.onclick = () => reissueBotToken(b);
+  const deleteBtn = document.createElement('button');
+  deleteBtn.type = 'button';
+  deleteBtn.className = 'danger';
+  deleteBtn.textContent = tr('bots.delete');
+  deleteBtn.onclick = () => deleteBot(b);
+  actions.append(reissueBtn, deleteBtn);
+
+  li.append(row, meta, actions);
+  return li;
+}
+
+async function loadBots() {
   let res;
-  try {
-    res = await api('/api/bot/token', { method: 'POST' });
-  } catch (_) { showSecurityError(tr('login.network')); return; }
-  if (!res.ok) { showSecurityError(tr('security.bot_token_failed')); return; }
+  try { res = await api('/api/bots'); } catch (_) { return; }
+  if (!res.ok) return;
   let data;
-  try { data = await res.json(); } catch (_) { showSecurityError(tr('security.bot_token_failed')); return; }
-  renderBotInfo(data);
-  $('botTokenValue').textContent = data.token || '';
-  $('botTokenOnce').classList.remove('hidden');
-  $('botTokenCopyBtn').onclick = () => copyText(data.token || '');
-  toast(tr('security.bot_token_issued'));
+  try { data = await res.json(); } catch (_) { return; }
+  botsState = Array.isArray(data) ? data : [];
+  renderBotList();
 }
 
-async function revokeBotToken() {
-  showSecurityError('');
-  if (!confirm(tr('security.bot_confirm_revoke'))) return;
+async function createBot() {
+  showBotError('');
+  const input = $('newBotName');
+  const name = input.value.trim();
+  if (!name) { showBotError(tr('bots.name_required')); return; }
+  const btn = $('createBotBtn');
+  btn.disabled = true;
   let res;
   try {
-    res = await api('/api/bot/token', { method: 'DELETE' });
-  } catch (_) { showSecurityError(tr('login.network')); return; }
-  if (!res.ok) { showSecurityError(tr('security.bot_token_failed')); return; }
-  $('botTokenOnce').classList.add('hidden');
-  $('botTokenValue').textContent = '';
-  await loadBotInfo();
-  toast(tr('security.bot_token_revoked'));
+    res = await api('/api/bots', { method: 'POST', body: JSON.stringify({ name }) });
+  } catch (_) {
+    btn.disabled = false;
+    showBotError(tr('login.network'));
+    return;
+  }
+  btn.disabled = false;
+  if (!res.ok) {
+    let body = {};
+    try { body = await res.json(); } catch (_) {}
+    if (body.error === 'name_required') showBotError(tr('bots.name_required'));
+    else if (body.error === 'name_too_long') showBotError(tr('bots.name_too_long'));
+    else showBotError(tr('bots.create_failed'));
+    return;
+  }
+  let data;
+  try { data = await res.json(); } catch (_) { showBotError(tr('bots.create_failed')); return; }
+  input.value = '';
+  showBotToken(data.token || '', data.name || name);
+  await loadBots();
+  toast(tr('bots.created'));
+}
+
+async function renameBot(id, rawName) {
+  showBotError('');
+  const name = String(rawName || '').trim();
+  if (!name) { showBotError(tr('bots.name_required')); return; }
+  let res;
+  try {
+    res = await api('/api/bots/' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ name }) });
+  } catch (_) { showBotError(tr('login.network')); return; }
+  if (!res.ok) {
+    let body = {};
+    try { body = await res.json(); } catch (_) {}
+    if (body.error === 'name_required') showBotError(tr('bots.name_required'));
+    else if (body.error === 'name_too_long') showBotError(tr('bots.name_too_long'));
+    else showBotError(tr('bots.rename_failed'));
+    return;
+  }
+  await loadBots();
+  await loadConnectionInfo();
+  toast(tr('bots.renamed'));
+}
+
+async function reissueBotToken(b) {
+  showBotError('');
+  if (!confirm(tr('bots.confirm_reissue', { name: b.name || '' }))) return;
+  let res;
+  try {
+    res = await api('/api/bots/' + encodeURIComponent(b.id) + '/token', { method: 'POST' });
+  } catch (_) { showBotError(tr('login.network')); return; }
+  if (!res.ok) { showBotError(tr('bots.token_failed')); return; }
+  let data;
+  try { data = await res.json(); } catch (_) { showBotError(tr('bots.token_failed')); return; }
+  showBotToken(data.token || '', data.name || b.name || '');
+  await loadBots();
+  toast(tr('bots.token_issued_toast', { name: data.name || b.name || '' }));
+}
+
+async function deleteBot(b) {
+  showBotError('');
+  if (!confirm(tr('bots.confirm_delete', { name: b.name || '' }))) return;
+  let res;
+  try {
+    res = await api('/api/bots/' + encodeURIComponent(b.id), { method: 'DELETE' });
+  } catch (_) { showBotError(tr('login.network')); return; }
+  if (!res.ok) { showBotError(tr('bots.delete_failed')); return; }
+  hideBotTokenOnce();
+  await loadBots();
+  await loadConnectionInfo();
+  toast(tr('bots.deleted'));
 }
 
 // ---- 通知(Web Push) ----
@@ -2313,18 +2610,61 @@ async function clearMessages() {
 }
 
 // ---- モーダル ----
+let modalReturnFocus = null;
+
+function visibleModalBg() {
+  return Array.from(document.querySelectorAll('.modal-bg'))
+    .find((bg) => !bg.classList.contains('hidden')) || null;
+}
+
+function modalFocusable(root) {
+  return Array.from(root.querySelectorAll(
+    'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  )).filter((el) => el.getClientRects().length > 0);
+}
+
 function openModal(id) {
   const el = $(id);
+  if (!el) return;
+  if (!visibleModalBg()) modalReturnFocus = document.activeElement;
   el.classList.remove('hidden');
-  const target = el.querySelector('input:not([type=hidden]), select, textarea, button');
-  if (target) setTimeout(() => target.focus(), 0);
+  const target = el.querySelector('[data-autofocus]') || modalFocusable(el)[0];
+  if (target) setTimeout(() => { if (!el.classList.contains('hidden')) target.focus(); }, 0);
 }
+
 function closeModals() {
-  $('addChannelModal').classList.add('hidden');
-  $('settingsModal').classList.add('hidden');
-  $('createdModal').classList.add('hidden');
-  $('securityModal').classList.add('hidden');
-  $('notifSheet').classList.add('hidden');
+  const open = Array.from(document.querySelectorAll('.modal-bg'))
+    .filter((bg) => !bg.classList.contains('hidden'));
+  if (!open.length) return;
+  for (const bg of open) bg.classList.add('hidden');
+  hideBotTokenOnce();
+  const back = modalReturnFocus;
+  modalReturnFocus = null;
+  if (back && document.contains(back) && typeof back.focus === 'function') {
+    try { back.focus(); } catch (_) {}
+  }
+}
+
+function trapModalFocus(e) {
+  if (e.key !== 'Tab') return;
+  const bg = visibleModalBg();
+  if (!bg) return;
+  const root = bg.querySelector('.modal, .sheet') || bg;
+  const items = modalFocusable(root);
+  if (!items.length) { e.preventDefault(); return; }
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (!root.contains(active)) {
+    e.preventDefault();
+    (e.shiftKey ? last : first).focus();
+  } else if (e.shiftKey && active === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && active === last) {
+    e.preventDefault();
+    first.focus();
+  }
 }
 
 // ---- SSE(開いている画面へのリアルタイム配信) ----
@@ -2489,12 +2829,12 @@ function wire() {
   $('togglePasswordBtn').onclick = togglePasswordVisibility;
   $('passkeyLoginBtn').onclick = loginWithPasskey;
   $('logoutBtn').onclick = logout;
-  $('securityBtn').onclick = openSecurity;
+  $('appSettingsBtn').onclick = () => openAppSettings('security');
+  wireSettingsTabs();
   $('addPasskeyBtn').onclick = addPasskey;
-  $('botTokenIssueBtn').onclick = issueBotToken;
-  $('botTokenRevokeBtn').onclick = revokeBotToken;
+  $('createBotBtn').onclick = createBot;
+  $('newBotName').addEventListener('keydown', (e) => { if (e.key === 'Enter') createBot(); });
 
-  $('notifSettingsBtn').onclick = () => { refreshNotifStatus(); openModal('notifSheet'); };
   $('enableBtn').onclick = enableNotifications;
   $('disableBtn').onclick = disableNotifications;
   $('testBtn').onclick = testPush;
@@ -2534,7 +2874,9 @@ function wire() {
       closeChannelMenu(false);
       closeModals();
       $('app').classList.remove('drawer-open');
+      return;
     }
+    trapModalFocus(e);
   });
 
   // 通知クリックで開いたとき: チャンネル切替 + 履歴更新
