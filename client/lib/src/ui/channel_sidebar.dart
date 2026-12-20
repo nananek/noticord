@@ -69,11 +69,19 @@ class ChannelSidebar extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 14, color: NoticordColors.muted),
               ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: onLogout,
-                icon: const Icon(Icons.logout, size: 18),
-                label: const Text('ログアウト'),
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: IconButton(
+                  onPressed: onLogout,
+                  tooltip: 'ログアウト',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(
+                    Icons.logout,
+                    size: 18,
+                    color: NoticordColors.muted,
+                  ),
+                ),
               ),
             ],
           ),

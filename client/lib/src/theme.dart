@@ -30,6 +30,7 @@ ThemeData buildNoticordTheme() {
   final base = ThemeData(
     useMaterial3: true,
     brightness: Brightness.light,
+    fontFamily: 'Noto Sans JP',
     fontFamilyFallback: _fontFallback,
     scaffoldBackgroundColor: NoticordColors.bg,
     colorScheme: const ColorScheme.light(
