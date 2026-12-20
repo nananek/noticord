@@ -7,40 +7,41 @@ notifications to a **PWA via Web Push**. Just paste a noticord URL into the "Dis
 service (Grafana / Uptime Kuma / GitHub / Alertmanager, etc.) and OS notifications land on your phone/PC.
 Embeds are rendered Discord-style in the history view.
 
-## Architecture (3 containers)
+## Architecture (2 Tailscale nodes / 3 services)
 
 ```
-            tailnet (HTTPS, MagicDNS)
-                     │
-   ┌─────────────────┴─────────────────┐
-   │   tailscale  ──netns──  admin      │   admin = the core
-   └───────────────────────────┬────────┘   - PWA / admin API … TCP in the tailscale netns (127.0.0.1:8080)
-                               │            - Discord-compatible ingest … UDS /run/noticord/ingest.sock
-                  /run/noticord/ingest.sock     - owns DB / VAPID / Web Push sending
-                               │
-   ┌───────────────────────────┴────────┐
-   │           cloudflared              │   public URL → unix:/run/noticord/ingest.sock
-   └────────────────────────────────────┘
-              Cloudflare Tunnel (egress)
+                     tailnet (HTTPS, MagicDNS)
+                       │                      │
+        noticord node ─┘                      └─ noticord-webhook node
+   ┌──────────────────────────┐        ┌──────────────────────────────┐
+   │ tailscale ──netns── admin│        │ tailscale-webhook            │
+   │  PWA / admin API (TCP)   │        │  Discord-compatible URL      │
+   │  ingest (UDS)            │        │  → unix:/run/noticord/ingest.sock
+   └────────────┬─────────────┘        └──────────────┬───────────────┘
+                │   admin owns DB / VAPID / Web Push  │
+                └── /run/noticord/ingest.sock ────────┘
 ```
 
-- **No bridge network between containers.** The only contact point between admin and cloudflared is **a single UDS**.
-- The admin UDS server only exposes the ingest route (`/api/webhooks/*`), so even if cloudflared were
+- **Two Tailscale nodes.** `noticord` exposes the admin screen (PWA / admin API) and `noticord-webhook`
+  exposes only the Discord-compatible Webhook ingress. The Webhook endpoint is not published to the public
+  internet; only devices allowed by the tailnet ACL can reach each node.
+- **No bridge network between containers.** The only contact point between admin and tailscale-webhook is
+  **a single UDS** (`/run/noticord/ingest.sock`).
+- The admin UDS server only exposes the ingest route (`/api/webhooks/*`), so even if the Webhook node were
   compromised it could **only post notifications** — it cannot reach the admin API, history, or subscriptions.
-- Web Push sending is done by admin (which has egress), so **nothing but cloudflared has outbound connectivity**.
+- Web Push sending is done by admin (which has egress); the Webhook node only talks to Tailscale and the UDS.
 - The custom container (admin) is built on `gcr.io/distroless/static:nonroot`: **~9.5MB binary (~20MB image) / no cgo / non-root (uid 65532)**.
 
 | Service | Image | Role |
 |---|---|---|
-| tailscale | `tailscale/tailscale` | Expose admin over HTTPS on the tailnet (serve) |
+| tailscale | `tailscale/tailscale` | Expose admin over HTTPS on the tailnet (node `noticord`, serve) |
 | admin | distroless/static:nonroot (custom) | PWA / admin API / ingest / DB / Push |
-| cloudflared | `cloudflare/cloudflared` | Publish the Discord-compatible URL straight to the UDS |
+| tailscale-webhook | `tailscale/tailscale` | Webhook ingress only on the tailnet (node `noticord-webhook`), proxying to the ingest UDS |
 
 ## Requirements
 
 - Docker / Docker Compose
-- A Tailscale account (for private access to the admin screen)
-- A Cloudflare account + any domain (for the public Webhook URL)
+- A Tailscale account with **two nodes** (admin screen and Webhook ingress)
 
 ## Setup
 
@@ -53,22 +54,39 @@ mkdir -p data run
 sudo chown -R 65532:65532 data run
 ```
 
-### 2. Tailscale auth key
+### 2. Tailscale auth keys
 
-Issue an Auth key at [Tailscale admin > Settings > Keys](https://login.tailscale.com/admin/settings/keys)
-(Reusable / Ephemeral recommended). Enable **HTTPS / MagicDNS** on your tailnet
-(serve uses the `${TS_CERT_DOMAIN}` certificate).
+Issue **two** Auth keys at [Tailscale admin > Settings > Keys](https://login.tailscale.com/admin/settings/keys)
+(Reusable / Ephemeral recommended):
 
-### 3. Cloudflare Tunnel
+- `TS_AUTHKEY` for the admin screen node (`noticord`)
+- `TS_AUTHKEY_WEBHOOK` for the Webhook node (`noticord-webhook`)
 
-1. Under Zero Trust > Networks > Tunnels, **create a Tunnel** and note its token (`eyJ...`).
-2. Add a **Public Hostname** to that Tunnel:
-   - Subdomain/Domain: e.g. `noticord.example.com`
-   - **Service Type: `Unix Socket`**
-   - **URL: `/run/noticord/ingest.sock`**
+Enable **HTTPS / MagicDNS** on your tailnet (serve uses the `${TS_CERT_DOMAIN}` certificate).
+If you use a tagged Auth key, specify the tag when creating the key (e.g. `tag:noticord-webhook`);
+the tag determines which ACL rules apply to that node.
 
-> If `Unix Socket` is missing from the dashboard, use a locally-managed config
-> (`service: unix:/run/noticord/ingest.sock` in `config.yml`).
+### 3. Tailnet ACL (separate admin and Webhook access)
+
+Split access by node so that only your devices can reach the admin screen and only sender devices
+can reach the Webhook node. Default-deny means everything else is blocked. Example policy:
+
+```json
+{
+  "tagOwners": {
+    "tag:noticord-sender": ["autogroup:admin"]
+  },
+  "acls": [
+    // Admin screen (noticord): only your own devices
+    { "action": "accept", "src": ["you@example.com"], "dst": ["noticord:443"] },
+    // Webhook node (noticord-webhook): only devices carrying the sender tag
+    { "action": "accept", "src": ["tag:noticord-sender"], "dst": ["noticord-webhook:443"] }
+  ]
+}
+```
+
+Adjust users/tags to your tailnet. Devices that send Webhooks must also be on the tailnet; external SaaS
+services cannot post to `noticord-webhook`.
 
 ### 4. .env
 
@@ -79,12 +97,12 @@ $EDITOR .env
 
 | Variable | Description |
 |---|---|
-| `TS_AUTHKEY` | Tailscale auth key |
-| `TUNNEL_TOKEN` | Cloudflare Tunnel token |
-| `NOTICORD_PUBLIC_URL` | Public URL (e.g. `https://noticord.example.com`). Used to display the Webhook URL in the admin screen |
+| `TS_AUTHKEY` | Tailscale auth key for the admin screen node (`noticord`) |
+| `TS_AUTHKEY_WEBHOOK` | Tailscale auth key for the Webhook node (`noticord-webhook`) |
+| `NOTICORD_PUBLIC_URL` | Base URL of the Webhook node (e.g. `https://noticord-webhook.<your-tailnet>.ts.net`). Used to display the Webhook URL in the admin screen |
 | `NOTICORD_ADMIN_USERNAME` | Admin login username (required) |
 | `NOTICORD_ADMIN_PASSWORD_HASH` | Argon2id PHC hash of the admin password (required). Wrap it in single quotes |
-| `NOTICORD_ORIGIN` | Public HTTPS origin for passkeys (e.g. `https://noticord.tailnet.ts.net`). Passkeys stay disabled when unset or invalid |
+| `NOTICORD_ORIGIN` | HTTPS origin of the admin screen node for passkeys (e.g. `https://noticord.<your-tailnet>.ts.net`). Passkeys stay disabled when unset or invalid |
 | `NOTICORD_RP_ID` | Optional WebAuthn RP ID override. Defaults to the host name of `NOTICORD_ORIGIN` |
 | `NOTICORD_VAPID_SUBJECT` | VAPID contact (`mailto:you@example.com`) |
 | `NOTICORD_LANG` | UI language. `en` or `ja` (unset or unknown → `en`). Passed through to the admin container |
@@ -110,6 +128,14 @@ The old plaintext `NOTICORD_ADMIN_PASSWORD` and the no-auth mode are removed. If
 3. To use passkeys, set `NOTICORD_ORIGIN` as well.
 4. Restart with `docker compose up -d --build`.
 
+#### Migrating from the cloudflared setup
+
+1. Issue a second Tailscale auth key and add `TS_AUTHKEY_WEBHOOK` to `.env`.
+2. Change `NOTICORD_PUBLIC_URL` to the new Webhook node URL (`https://noticord-webhook.<your-tailnet>.ts.net`).
+3. Remove `TUNNEL_TOKEN` from `.env`; the Cloudflare Tunnel and its Public Hostname configuration are no longer needed.
+4. Update the Webhook target URL configured in sending services to the new host, then restart with
+   `docker compose up -d --build`. Existing tokens stay valid.
+
 #### Register a passkey
 
 1. Sign in to the admin screen with your username and password.
@@ -126,7 +152,7 @@ docker compose up -d --build
 ```
 
 - Admin screen: `https://noticord.<your-tailnet>.ts.net/` on the tailnet (find the MagicDNS name with `tailscale status`)
-- Webhook URL: issue one via "Webhook URL" in the admin screen → copy it into each service
+- Webhook URL: `https://noticord-webhook.<your-tailnet>.ts.net/api/webhooks/<id>/<token>` (issue one via "Webhook URL" in the admin screen → copy it into each service). Sending services must also be on the tailnet; external SaaS services cannot send to the Webhook node.
 
 ## Usage
 
@@ -153,7 +179,7 @@ Embeds preserve `title / description / url / color / author / fields[] / image /
 OS notifications are plain text so they are summarized, while the history view shows full decoration
 (basic Markdown: `**bold**` `*italic*` `__underline__` `~~strikethrough~~` `` `code` `` `[text](url)`).
 
-Quick test (inside the tailnet or via the public URL):
+Quick test (from a device on the tailnet that is allowed to reach the Webhook node):
 
 ```bash
 curl -X POST "$NOTICORD_PUBLIC_URL/api/webhooks/<id>/<token>" \
@@ -165,7 +191,7 @@ An image-only message is valid. Use `payload_json` and a uniquely numbered `file
 an integer from 0 through 2147483647); the optional `attachments` array adds its description. This bounded
 index range is separate from the snowflake-shaped IDs returned for stored attachments, so PATCH can retain an
 existing image while adding any valid `files[n]`. Images are stored in the SQLite history and displayed only
-after logging in to the private admin screen (the public webhook endpoint never serves image bytes).
+after logging in to the private admin screen (the Webhook endpoint never serves image bytes).
 
 ```bash
 curl -X POST "$WEBHOOK_URL?wait=true" \

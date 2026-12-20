@@ -1,6 +1,6 @@
 // Package ingest は Discord 互換 Webhook の受信処理(トークン検証・履歴保存・
 // Web Push 送信)を提供する。admin プロセスが UDS でこのハンドラを公開し、
-// cloudflared はここへ素通しで到達する。
+// Webhook ノード(noticord-webhook)の tailscale serve はここへ素通しで到達する。
 package ingest
 
 import (

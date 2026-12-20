@@ -25,7 +25,7 @@ func Env(key, def string) string {
 type Admin struct {
 	DBPath         string // SQLite ファイルパス
 	Listen         string // PWA/管理 API の TCP 待ち受け(tailscale netns 上)
-	IngestSocket   string // Discord 互換受信を listen する UDS パス(cloudflared が接続)
+	IngestSocket   string // Discord 互換受信を listen する UDS パス(Webhook ノードが接続)
 	Username       string // 管理画面ログインユーザー名(必須)
 	PasswordHash   string // Argon2id PHC 文字列(必須)
 	LegacyPassword string // 旧 NOTICORD_ADMIN_PASSWORD(設定されていたら起動拒否)
@@ -33,7 +33,7 @@ type Admin struct {
 	Origin         string // 正規化済み WebAuthn origin。未設定・不正なら空
 	RPID           string // WebAuthn RP ID。Origin から派生または NOTICORD_RP_ID。不正なら空
 	VAPIDSubject   string // VAPID subject (mailto: など)
-	PublicURL      string // cloudflared で公開する webhook のベース URL
+	PublicURL      string // Webhook ノードで公開する webhook のベース URL
 	KeepMessages   int    // 履歴の最大保持件数(0で無制限)
 	Debug          bool   // 受信・プッシュ送信の詳細ログを出すか(NOTICORD_DEBUG)
 	Lang           string // UI 言語 "en"/"ja"(NOTICORD_LANG。未知の値は en へ倒す)

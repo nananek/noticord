@@ -1,6 +1,6 @@
 // command admin は noticord の中核プロセス。PWA 配信・管理 API(Tailscale netns 上の TCP)に
 // 加え、Discord 互換の受信を UDS で listen する。DB・VAPID・Web Push 送信をすべて所有し、
-// cloudflared は UDS 経由でこの受信口にだけ到達する。
+// Webhook ノード(noticord-webhook)の tailscale serve は UDS 経由でこの受信口にだけ到達する。
 package main
 
 import (
@@ -83,7 +83,7 @@ func main() {
 	}
 	mux := s.routes(http.FileServer(http.FS(static)))
 
-	// Discord 互換の受信は UDS で listen する(cloudflared が直結する唯一の接点)。
+	// Discord 互換の受信は UDS で listen する(Webhook ノードの tailscale serve が直結する唯一の接点)。
 	// ここには受信ルートしか載せないので、管理 API/履歴はソケットからは触れられない。
 	startIngestServer(d, cfg, bkr)
 
@@ -188,7 +188,7 @@ func startIngestServer(d *sql.DB, cfg config.Admin, bkr *broker.Broker) {
 	if err != nil {
 		log.Fatalf("ingest listen: %v", err)
 	}
-	// cloudflared(同一 uid 65532)が connect できるよう所有者+グループに rw を与える。
+	// Webhook ノードの tailscaled(root)が connect できるよう所有者+グループに rw を与える。
 	if err := os.Chmod(cfg.IngestSocket, 0o660); err != nil {
 		log.Printf("chmod socket: %v", err)
 	}
