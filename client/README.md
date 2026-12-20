@@ -1,0 +1,173 @@
+# noticord client
+
+noticord のクライアントアプリです。対象プラットフォームは **Android** と
+**Linux デスクトップ** です(Flutter 3.50.3 / Dart 3.14.3 で開発)。
+
+セルフホスト前提で、接続先サーバーの URL はユーザーが自分で入力します。
+見た目は PWA (`web/static/index.html`) に合わせ、白・ベージュ基調と深緑アクセント、
+本文 16px 相当のタイポグラフィを使います。
+
+## 機能
+
+- 初回画面: 接続先 URL の入力と保存、ログイン開始(システムブラウザを開く)。保存した URL は次回起動時やログアウト後も引き継がれます
+- ログイン: `noticord://auth` のディープリンクを受け、state を検証してコードを交換
+- デバイストークンは `flutter_secure_storage` に保存(平文ファイルには置かない)
+- チャンネル一覧(グループで分類、折りたたみ、未読バッジ、ミュート表示)
+- メッセージ一覧(本文、embed のタイトル・説明、時刻、編集済み表示)
+- ボタン components の表示と押下(`POST /api/messages/{id}/interact`、body は `{"custom_id": "..."}`)
+- リアルタイム更新: `GET /api/events` への SSE 接続(Bearer 認証、指数バックオフで自動再接続)
+- 新着メッセージのローカル通知(FCM / Firebase は不使用)
+- Android はフォアグラウンドサービスで SSE 接続を維持
+
+## サーバーとの契約
+
+認証はサーバー側と合意済みの app-auth 契約に従います。
+
+1. ログイン開始: システムブラウザで
+   `{base}/app-auth?redirect_uri=noticord://auth&state=<ランダム>` を開く
+2. コールバック: `noticord://auth?code=<1回限りコード>&state=<state>` を受け、state を検証
+3. コード交換: `POST {base}/api/app-auth/exchange` に `{"code": "..."}` を送り、
+   `{"token": "...", "device_id": "..."}` を受け取る
+4. 以後の API は `Authorization: Bearer <デバイストークン>` で呼ぶ
+5. ログアウトは端末側のトークン破棄。失効はサーバーのセキュリティ画面で行う
+
+参照する API は `web/static/app.js` と `cmd/admin` の実装に合わせています。
+
+| 用途 | リクエスト |
+| --- | --- |
+| チャンネル一覧 | `GET /api/channels` |
+| グループ一覧 | `GET /api/groups` |
+| グループ折りたたみ | `PATCH /api/groups/{id}` (`{"collapsed": bool}`) |
+| メッセージ一覧 | `GET /api/channels/{id}/messages?limit=100` |
+| ボタン押下 | `POST /api/messages/{id}/interact` (`{"custom_id": "..."}`) |
+| リアルタイム更新 | `GET /api/events` (SSE) |
+| コード交換 | `POST /api/app-auth/exchange` (`{"code": "..."}`) |
+
+SSE は `data: {"type": "message"|"update"|"delete", "channel_id": "...", "data": ...}`
+形式で、接続直後に `event: ready` と keepalive コメント行が届きます。
+
+## 通知と接続維持
+
+- 通知は FCM を使わず、SSE の `message` イベントでローカル通知を表示します
+  (`flutter_local_notifications`)。
+- Android では `SseForegroundService`(Kotlin)を起動し、データ同期型の
+  フォアグラウンドサービスとしてプロセスを維持します。Dart 側からは
+  MethodChannel `jp.nananek.noticord/foreground_service` で start/stop します。
+- `AndroidManifest.xml` に `POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、
+  `FOREGROUND_SERVICE_DATA_SYNC`、`INTERNET` を宣言しています。
+- 再接続は指数バックオフ(初期 1 秒、倍々、上限 30 秒)で行い、401 のときは
+  再接続せずログイン画面へ戻します。
+
+## ディープリンクの登録
+
+### Android
+
+`android/app/src/main/AndroidManifest.xml` の MainActivity に
+`noticord://auth` の intent-filter を定義済みです。追加の設定は不要です。
+
+### Linux
+
+Linux では `.desktop` ファイルでカスタムスキームを関連付けます。
+`linux/jp.nananek.noticord.desktop` を同梱しているので、ビルド後に配置してください。
+
+```bash
+install -Dm644 linux/jp.nananek.noticord.desktop \
+  ~/.local/share/applications/jp.nananek.noticord.desktop
+xdg-mime default jp.nananek.noticord.desktop x-scheme-handler/noticord
+```
+
+`Exec=` はビルドしたバイナリの絶対パスに書き換えてください。詳細は
+[`linux/README.md`](linux/README.md) を参照してください。
+
+## 開発
+
+```bash
+cd client
+flutter pub get
+flutter analyze
+flutter test
+```
+
+デバッグ実行:
+
+```bash
+flutter run -d linux
+# Android 実機/エミュレータ
+flutter run -d android
+```
+
+デバッグ APK:
+
+```bash
+flutter build apk --debug
+```
+
+Linux ビルドには clang、cmake、ninja、pkg-config、GTK3 開発ヘッダ
+(libgtk-3-dev)と、`flutter_secure_storage` 用の libsecret 開発ヘッダ
+(libsecret-1-dev)が必要です。
+
+```bash
+flutter build linux --release
+```
+
+## リリース署名と配布(CI 前提)
+
+Android の release APK は GitHub Actions 上で署名・配布する前提です。
+署名情報は `android/key.properties` 経由で Gradle に渡します。
+
+```properties
+storeFile=release.jks
+storePassword=...
+keyAlias=...
+keyPassword=...
+```
+
+`.github/workflows/fdroid.yml` が tag `v*` の push で起動し、次の Repository
+secrets から `client/android/key.properties` と `client/android/release.jks`
+を生成します(elaws-viewer と同じ secret 名)。
+
+| secret | 内容 |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | アプリ署名 keystore の base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore のパスワード |
+| `ANDROID_KEY_ALIAS` | アプリ署名 key alias |
+| `ANDROID_KEY_PASSWORD` | key のパスワード |
+| `FDROID_KEYSTORE_BASE64` | F-Droid index 署名 keystore の base64 |
+| `FDROID_KEYSTORE_PASSWORD` | index keystore のパスワード |
+| `FDROID_KEY_ALIAS` | index key alias |
+| `FDROID_KEY_PASSWORD` | index key のパスワード |
+
+- `android/key.properties` が無いローカル環境では、release ビルドは debug 鍵へ
+  フォールバックせず未署名 APK になります。release ビルドは `key.properties` を
+  用意するか、CI で実行してください。
+- `android/key.properties`、`*.jks` はコミットしません。
+- バージョンはタグから `VERSION_NAME`(先頭の `v` を除く)、
+  `GITHUB_RUN_NUMBER` を `VERSION_CODE` として
+  `flutter build apk --release --build-name --build-number` に渡します。
+- application_id は `jp.nananek.noticord` です。
+
+F-Droid リポジトリの構築と配布手順は [`../fdroid/README.md`](../fdroid/README.md)
+を参照してください。
+
+## ディレクトリ構成
+
+```
+client/
+├── android/                 Android プロジェクト(署名・Manifest・Kotlin サービス)
+├── linux/                   Linux デスクトッププロジェクト(runner, desktop ファイル)
+├── lib/
+│   ├── main.dart            依存の組み立て
+│   └── src/
+│       ├── api/             API クライアントと例外
+│       ├── auth/            app-auth ログインとセキュアストレージ
+│       ├── chat/            チャンネル/メッセージ状態と SSE 反映
+│       ├── models/          API モデル(embed / components の JSON 解析)
+│       ├── notifications/   ローカル通知
+│       ├── platform/        外部ブラウザ・フォアグラウンドサービス
+│       ├── realtime/        SSE パーサーと再接続クライアント
+│       ├── ui/              画面(接続、チャンネル一覧、タイムライン)
+│       ├── app.dart         MaterialApp とディープリンク受信
+│       ├── app_controller.dart  セッション/ログイン状態
+│       └── theme.dart       PWA に合わせた配色とタイポグラフィ
+└── test/                    単体テスト(API、認証、SSE、状態、簡易ウィジェット)
+```

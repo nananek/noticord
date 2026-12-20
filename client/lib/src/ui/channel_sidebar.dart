@@ -1,0 +1,262 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../chat/chat_controller.dart';
+import '../models/models.dart';
+import '../theme.dart';
+
+class ChannelSidebar extends StatelessWidget {
+  const ChannelSidebar({
+    super.key,
+    required this.chat,
+    required this.baseUrl,
+    required this.onLogout,
+    this.onChannelSelected,
+  });
+
+  final ChatController chat;
+  final String baseUrl;
+  final VoidCallback onLogout;
+  final VoidCallback? onChannelSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: NoticordColors.accent,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text(
+                  'n',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Text(
+                'noticord',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: NoticordColors.fg,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1, color: NoticordColors.line),
+        Expanded(child: _buildList(context)),
+        const Divider(height: 1, color: NoticordColors.line),
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                baseUrl,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14, color: NoticordColors.muted),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: onLogout,
+                icon: const Icon(Icons.logout, size: 18),
+                label: const Text('ログアウト'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildList(BuildContext context) {
+    if (chat.channels.isEmpty && chat.loadingChannels) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: CircularProgressIndicator(color: NoticordColors.accent),
+        ),
+      );
+    }
+    final children = <Widget>[];
+    if (chat.loadError != null) {
+      children.add(
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            children: [
+              Text(
+                chat.loadError!,
+                style: const TextStyle(fontSize: 14, color: NoticordColors.danger),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(onPressed: chat.retry, child: const Text('再読み込み')),
+            ],
+          ),
+        ),
+      );
+    }
+    for (final channel in chat.ungroupedChannels) {
+      children.add(_channelTile(channel));
+    }
+    for (final group in chat.sortedGroups) {
+      children.add(_groupHeader(group));
+      if (!group.collapsed) {
+        for (final channel in chat.channelsInGroup(group.id)) {
+          children.add(_channelTile(channel, inGroup: true));
+        }
+      }
+    }
+    if (children.isEmpty && !chat.loadingChannels && chat.loadError == null) {
+      children.add(
+        const Padding(
+          padding: EdgeInsets.all(16),
+          child: Text(
+            'チャンネルがありません',
+            style: TextStyle(fontSize: 14, color: NoticordColors.muted),
+          ),
+        ),
+      );
+    }
+    return ListView(padding: const EdgeInsets.all(8), children: children);
+  }
+
+  Widget _badge(int count) {
+    return Container(
+      margin: const EdgeInsets.only(left: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+      constraints: const BoxConstraints(minWidth: 24),
+      decoration: BoxDecoration(
+        color: NoticordColors.accent,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        count > 99 ? '99+' : '$count',
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          height: 1.3,
+        ),
+      ),
+    );
+  }
+
+  Widget _channelTile(Channel channel, {bool inGroup = false}) {
+    final active = chat.selected?.id == channel.id;
+    final unread = chat.unreadFor(channel);
+    final showBadge = channel.badge && unread > 0;
+    return Padding(
+      padding: EdgeInsets.only(left: inGroup ? 8 : 0, bottom: 2),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () {
+            chat.selectChannel(channel);
+            onChannelSelected?.call();
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+            decoration: BoxDecoration(
+              color: active ? NoticordColors.accentSoft : Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              children: [
+                const Text(
+                  '#',
+                  style: TextStyle(
+                    color: NoticordColors.muted,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    channel.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 16,
+                      color: active ? NoticordColors.fg : NoticordColors.muted,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                ),
+                if (!channel.notify)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 6),
+                    child: Tooltip(
+                      message: 'ミュート',
+                      child: Icon(
+                        Icons.volume_off,
+                        size: 16,
+                        color: NoticordColors.muted,
+                      ),
+                    ),
+                  ),
+                if (showBadge) _badge(unread),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _groupHeader(ChannelGroup group) {
+    final collapsedUnread = group.collapsed ? chat.groupUnread(group) : 0;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12, bottom: 2),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => chat.toggleGroup(group),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            child: Row(
+              children: [
+                Icon(
+                  group.collapsed ? Icons.chevron_right : Icons.expand_more,
+                  size: 18,
+                  color: NoticordColors.muted,
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    group.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: NoticordColors.muted,
+                    ),
+                  ),
+                ),
+                if (collapsedUnread > 0) _badge(collapsedUnread),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

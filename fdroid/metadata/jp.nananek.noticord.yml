@@ -1,0 +1,17 @@
+Categories:
+  - Internet
+License: Proprietary
+AuthorName: nananek
+SourceCode: https://github.com/nananek/noticord
+IssueTracker: https://github.com/nananek/noticord/issues
+Summary: セルフホスト型通知ビューア noticord のクライアント
+Description: |
+  noticord はセルフホスト型の通知ビューアです。このクライアントは Android と
+  Linux デスクトップで動作し、接続先のサーバー URL を自分で入力して使います。
+  ログインはシステムブラウザで行い、端末用トークンは安全なストレージに保存します。
+  チャンネル一覧の未読バッジ、メッセージと embed の表示、ボタン components の
+  操作、SSE によるリアルタイム更新に対応します。
+RepoType: git
+Repo: https://github.com/nananek/noticord.git
+AutoUpdateMode: None
+UpdateCheckMode: None
