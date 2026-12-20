@@ -131,6 +131,25 @@ CREATE TABLE IF NOT EXISTS webauthn_ceremonies (
 );
 CREATE INDEX IF NOT EXISTS idx_webauthn_ceremonies_expires ON webauthn_ceremonies(expires_at);
 
+-- アプリ認証(ブラウザリダイレクト)の1回限りのコード。5分で失効し、1回だけ交換できる。
+-- 平文のコードは保存せず SHA-256 ハッシュだけを持つ。
+CREATE TABLE IF NOT EXISTS app_auth_codes (
+  code_hash  TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_app_auth_codes_expires ON app_auth_codes(expires_at);
+
+-- アプリ(端末)に発行したデバイストークン。平文は発行時の応答にだけ含め、
+-- DB には SHA-256 ハッシュだけを保存する。
+CREATE TABLE IF NOT EXISTS device_tokens (
+  id           TEXT PRIMARY KEY,
+  token_hash   TEXT NOT NULL UNIQUE,
+  device_name  TEXT NOT NULL DEFAULT '',
+  created_at   INTEGER NOT NULL,
+  last_used_at INTEGER NOT NULL DEFAULT 0
+);
+
 -- Bot の interaction。応答に使う token は平文を保存せず SHA-256 ハッシュだけを持つ。
 CREATE TABLE IF NOT EXISTS bot_interactions (
   id                  TEXT PRIMARY KEY,

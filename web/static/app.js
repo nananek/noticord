@@ -170,6 +170,16 @@ const I18N = {
     'security.bot_application_id': 'Application ID',
     'security.bot_guild_id': 'Guild ID',
     'security.bot_gateway_url': 'Gateway URL',
+    'security.devices_heading': 'Linked devices',
+    'security.devices_desc': 'Devices signed in from the app. Revoking a device stops its token from working.',
+    'security.devices_empty': 'No linked devices.',
+    'security.device_unnamed': 'Unnamed device',
+    'security.device_issued_label': 'Issued',
+    'security.device_last_used_label': 'Last used',
+    'security.device_revoke': 'Revoke',
+    'security.device_revoke_confirm': 'Revoke this device? Its token stops working.',
+    'security.device_revoked': 'Device revoked',
+    'security.device_revoke_failed': 'Could not revoke the device',
     'msg.bot_disconnected': 'Bot is not connected',
     'msg.interact_failed': 'Could not send the interaction',
     'timeline.new_messages': 'New messages',
@@ -339,6 +349,16 @@ const I18N = {
     'security.bot_application_id': 'Application ID',
     'security.bot_guild_id': 'Guild ID',
     'security.bot_gateway_url': 'Gateway URL',
+    'security.devices_heading': '連携済み端末',
+    'security.devices_desc': 'アプリからログインした端末です。失効するとその端末のトークンは使えなくなります。',
+    'security.devices_empty': '連携済みの端末はありません。',
+    'security.device_unnamed': '名前なし',
+    'security.device_issued_label': '発行',
+    'security.device_last_used_label': '最終利用',
+    'security.device_revoke': '失効',
+    'security.device_revoke_confirm': 'この端末を失効しますか？トークンは使えなくなります。',
+    'security.device_revoked': '端末を失効しました',
+    'security.device_revoke_failed': '端末を失効できませんでした',
     'msg.bot_disconnected': 'Bot が接続していません',
     'msg.interact_failed': '操作を送信できませんでした',
     'timeline.new_messages': '新着メッセージ',
@@ -927,7 +947,65 @@ async function openSecurity() {
   $('botTokenOnce').classList.add('hidden');
   updateAccountUi();
   openModal('securityModal');
-  await Promise.all([loadPasskeys(), loadBotInfo()]);
+  await Promise.all([loadPasskeys(), loadBotInfo(), loadDevices()]);
+}
+
+// ---- 連携済み端末(アプリ認証のデバイストークン) ----
+const deviceState = { tokens: [] };
+
+async function loadDevices() {
+  let res;
+  try { res = await api('/api/device-tokens'); } catch (_) { return; }
+  if (!res.ok) return;
+  let data;
+  try { data = await res.json(); } catch (_) { return; }
+  deviceState.tokens = Array.isArray(data) ? data : [];
+  renderDeviceList();
+}
+
+function renderDeviceList() {
+  const list = $('deviceList');
+  list.innerHTML = '';
+  if (!deviceState.tokens.length) {
+    const li = document.createElement('li');
+    li.className = 'passkey-empty';
+    list.appendChild(li);
+    return;
+  }
+  for (const d of deviceState.tokens) list.appendChild(deviceItem(d));
+}
+
+function deviceItem(d) {
+  const li = document.createElement('li');
+  li.className = 'passkey-item';
+
+  const row = document.createElement('div');
+  row.className = 'passkey-row';
+  const name = document.createElement('strong');
+  name.className = 'grow';
+  const revokeBtn = document.createElement('button');
+  revokeBtn.type = 'button';
+  revokeBtn.className = 'danger';
+  revokeBtn.onclick = () => revokeDevice(d);
+  row.append(name, revokeBtn);
+
+  const meta = document.createElement('div');
+  meta.className = 'passkey-meta';
+  const issued = document.createElement('span');
+  const last = document.createElement('span');
+  meta.append(issued, last);
+
+  li.append(row, meta);
+  return li;
+}
+
+async function revokeDevice(d) {
+  showSecurityError('');
+  let res;
+  try {
+    res = await api('/api/device-tokens/' + encodeURIComponent(d.id), { method: 'DELETE' });
+  } catch (_) { showSecurityError(tr('login.network')); return; }
+  await loadDevices();
 }
 
 async function loadPasskeys() {
@@ -2370,6 +2448,15 @@ function toggleSound() {
   if (state.sound) { unlockAudio(); playChime(); } // ON にした瞬間に確認音
 }
 
+// nextRedirectPath はログイン後に戻る同一オリジンのパス(?next=)を返す。
+// オープンリダイレクトを避けるため、"/" で始まる相対パスだけを許可する。
+function nextRedirectPath() {
+  let next;
+  try { next = new URL(location.href).searchParams.get('next'); } catch (_) { return ''; }
+  if (!next || next[0] !== '/' || next.startsWith('//') || next.indexOf('\\') >= 0) return '';
+  return next;
+}
+
 // ---- 初期化 ----
 async function init() {
   const me = await (await fetch('/api/me', { credentials: 'same-origin' })).json();
@@ -2384,6 +2471,10 @@ async function init() {
   if (me.auth_required && !me.authed) { showLogin(); return; }
   showApp();
   if (me.auth_required) $('logoutBtn').classList.remove('hidden');
+
+  // ログインを挟んだアプリ認証などの戻り先(?next=)へ移動する。
+  const next = nextRedirectPath();
+  if (next) { location.replace(next); return; }
 
   await refreshNotifStatus();
   // URL の ?c= を初期選択に

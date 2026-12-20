@@ -37,6 +37,8 @@ type authCtxKey struct{}
 type authContext struct {
 	session     *db.Session
 	sessionHash string
+	// device はデバイストークン(Bearer)で認証した場合の端末。セッション認証なら nil。
+	device *db.DeviceToken
 }
 
 func hashToken(token string) string {
@@ -83,18 +85,44 @@ func (s *server) currentSession(r *http.Request) (*db.Session, string) {
 }
 
 func (s *server) isAuthed(r *http.Request) bool {
-	ses, _ := s.currentSession(r)
-	return ses != nil
+	_, ok := s.currentAuth(r)
+	return ok
+}
+
+// bearerToken は Authorization: Bearer <token> からトークンを取り出す。
+// Bearer スキームでなければ found=false を返す(Bot スキームは扱わない)。
+func bearerToken(r *http.Request) (token string, found bool) {
+	h := strings.TrimSpace(r.Header.Get("Authorization"))
+	if len(h) < 7 || !strings.EqualFold(h[:7], "Bearer ") {
+		return "", false
+	}
+	return strings.TrimSpace(h[7:]), true
+}
+
+// currentAuth は Cookie セッションまたはデバイストークン(Bearer)で認証を解決する。
+// 権限はセッションと同じ。Bearer が付いていればセッションへはフォールバックしない。
+func (s *server) currentAuth(r *http.Request) (authContext, bool) {
+	if tok, ok := bearerToken(r); ok {
+		if tok == "" {
+			return authContext{}, false
+		}
+		return s.deviceAuth(tok)
+	}
+	ses, hash := s.currentSession(r)
+	if ses == nil {
+		return authContext{}, false
+	}
+	return authContext{session: ses, sessionHash: hash}, true
 }
 
 func (s *server) protect(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ses, hash := s.currentSession(r)
-		if ses == nil {
+		ac, ok := s.currentAuth(r)
+		if !ok {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized"})
 			return
 		}
-		ctx := context.WithValue(r.Context(), authCtxKey{}, authContext{session: ses, sessionHash: hash})
+		ctx := context.WithValue(r.Context(), authCtxKey{}, ac)
 		h(w, r.WithContext(ctx))
 	})
 }
@@ -272,6 +300,12 @@ func (s *server) withCSRF(next http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
+			// デバイストークン(Bearer)は Cookie を使わないため CSRF 検査の対象外。
+			// Origin / Sec-Fetch-Site の検査はセッション認証のときだけ行う。
+			if _, ok := bearerToken(r); ok {
+				next.ServeHTTP(w, r)
+				return
+			}
 			if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
 				writeJSON(w, http.StatusForbidden, map[string]any{"error": "csrf"})
 				return
@@ -371,8 +405,7 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) me(w http.ResponseWriter, r *http.Request) {
-	ses, _ := s.currentSession(r)
-	authed := ses != nil
+	_, authed := s.currentAuth(r)
 	username := ""
 	if authed {
 		username = s.cfg.Username

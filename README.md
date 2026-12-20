@@ -174,7 +174,7 @@ docker compose up -d --build
 3. Create a Discord-compatible URL with "Issue URL" and paste it into the Discord Webhook target of the sending service.
 4. Incoming notifications appear as OS notifications + in the history. Embeds (title / description / fields /
    image / footer / color / basic Markdown) are rendered.
-5. Manage passkeys, view the signed-in user name, and log out from the bottom of the sidebar.
+5. Manage passkeys, linked devices, and Bot tokens, view the signed-in user name, and log out from the bottom of the sidebar.
 
 ### Discord compatibility
 
@@ -223,6 +223,29 @@ curl -X POST "$WEBHOOK_URL/misskey" \
   -H 'Content-Type: application/json' \
   -d '{"server":"https://misskey.example","type":"mention","createdAt":1700000000000,"body":{"note":{"id":"abc","text":"@you hi","createdAt":"2023-11-14T22:13:20.000Z","user":{"username":"alice","name":"Alice"}}}}'
 ```
+
+### App sign-in (app auth and device tokens)
+
+Apps that can handle the custom scheme `noticord://auth` sign in through the browser and receive a device token.
+
+1. The app opens `GET /app-auth?redirect_uri=noticord://auth&state=<string>`. If you are not signed in, it
+   redirects to the normal login screen (password / passkey) and returns to this flow after sign-in.
+2. When signed in, it answers `302` to `noticord://auth?code=<code>&state=<original state>`. Only
+   `noticord://auth` is accepted as `redirect_uri`. Codes are single-use, expire after 5 minutes, and only
+   their hash is stored in the DB.
+3. The app posts `{"code":"...","device_name":"..."}` to `POST /api/app-auth/exchange` and receives
+   `{"token":"...","device_id":"..."}`. `device_name` is optional and used in the device list. The token is
+   returned only in this response and only its hash is stored in the DB. Expired, reused, or invalid codes
+   return `400` with `{"error":"invalid_code"}`.
+
+After that, `Authorization: Bearer <device token>` authenticates the admin API (`/api/...`, including the
+`/api/events` SSE stream) with the same privileges as a session. Bearer auth does not use cookies, so the CSRF
+checks (Origin / Sec-Fetch-Site) do not apply to it. It is separate from the Bot API token (`Bot <token>` on
+`/api/v10`) and the two cannot be mixed.
+
+Linked devices are listed in the security screen (name, issued at, last used) and can be revoked there.
+A revoked token stops working immediately. The last-used time is updated on authentication, but only when
+more than an hour has passed since the last update to keep writes down.
 
 ### Editing / deleting messages (Discord-compatible)
 

@@ -71,6 +71,9 @@ func main() {
 	if err := db.PruneExpiredInteractions(d, time.Now().Unix()); err != nil {
 		log.Printf("prune interactions: %v", err)
 	}
+	if _, err := db.DeleteExpiredAppAuthCodes(d, time.Now()); err != nil {
+		log.Printf("prune app auth codes: %v", err)
+	}
 
 	vapid, err := db.EnsureVAPID(d, cfg.VAPIDSubject)
 	if err != nil {
@@ -134,6 +137,13 @@ func (s *server) routes(static http.Handler) http.Handler {
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("GET /api/me", s.me)
+
+	// アプリ認証(ブラウザリダイレクト)とデバイストークン。
+	// 交換はコードそのものが資格情報なので未認証で呼べる。
+	mux.HandleFunc("GET /app-auth", s.appAuth)
+	mux.HandleFunc("POST /api/app-auth/exchange", s.appAuthExchange)
+	mux.Handle("GET /api/device-tokens", s.protect(s.listDeviceTokens))
+	mux.Handle("DELETE /api/device-tokens/{id}", s.protect(s.deleteDeviceToken))
 
 	// パスキー(WebAuthn)
 	mux.Handle("POST /api/passkeys/register/options", s.protect(s.passkeyRegisterOptions))
