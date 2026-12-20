@@ -1,0 +1,213 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import 'api/api_client.dart';
+import 'auth/auth_repository.dart';
+import 'auth/session_store.dart';
+import 'chat/chat_controller.dart';
+import 'notifications/notification_service.dart';
+import 'platform/external_browser.dart';
+import 'platform/foreground_service.dart';
+import 'realtime/sse.dart';
+
+enum AppPhase { restoring, connect, waitingForBrowser, home }
+
+/// Top-level authentication/session state for the app.
+class AppController extends ChangeNotifier {
+  AppController({
+    required this.auth,
+    required this.notifications,
+    required this.foregroundService,
+    required this.browser,
+    required this.createApi,
+    required this.createEvents,
+  });
+
+  final AuthRepository auth;
+  final LocalNotifier notifications;
+  final ForegroundConnectionService foregroundService;
+  final ExternalBrowser browser;
+  final ApiClient Function(StoredSession session) createApi;
+  final Stream<RealtimeEvent> Function(StoredSession session, ApiClient api) createEvents;
+
+  AppPhase phase = AppPhase.restoring;
+  StoredSession? session;
+  ChatController? chat;
+  String? error;
+  String pendingBaseUrl = '';
+
+  bool _disposed = false;
+  bool _handlingUnauthorized = false;
+  bool _handlingUri = false;
+  Future<void>? _initializeFuture;
+
+  Future<void> initialize() {
+    return _initializeFuture ??= _runInitialize();
+  }
+
+  Future<void> _runInitialize() async {
+    try {
+      await notifications.initialize();
+    } catch (_) {
+      // Notifications are optional.
+    }
+    StoredSession? restored;
+    try {
+      restored = await auth.restore();
+    } catch (_) {
+      restored = null;
+    }
+    if (_disposed) return;
+    if (restored != null) {
+      await _activate(restored);
+      return;
+    }
+    try {
+      pendingBaseUrl = await auth.restoreSavedBaseUrl() ?? pendingBaseUrl;
+    } catch (_) {
+      // The saved URL is optional; the user can type it again.
+    }
+    if (_disposed) return;
+    phase = AppPhase.connect;
+    _notify();
+  }
+
+  /// Starts the browser login for the entered server URL.
+  Future<void> startLogin(String rawUrl) async {
+    String normalized;
+    try {
+      normalized = AuthRepository.normalizeBaseUrl(rawUrl);
+    } on AuthException catch (e) {
+      error = e.message;
+      phase = AppPhase.connect;
+      _notify();
+      return;
+    }
+    pendingBaseUrl = normalized;
+    error = null;
+    _notify();
+    try {
+      await auth.startLogin(normalized);
+      if (_disposed) return;
+      phase = AppPhase.waitingForBrowser;
+    } on AuthException catch (e) {
+      error = e.message;
+      phase = AppPhase.connect;
+    } catch (_) {
+      error = 'ログインを開始できませんでした';
+      phase = AppPhase.connect;
+    }
+    _notify();
+  }
+
+  /// Handles a `noticord://auth?code=...&state=...` callback.
+  Future<void> handleUri(Uri uri) async {
+    if (!AuthRepository.isAuthCallback(uri)) return;
+    // Wait for the stored session restore so a cold-start callback cannot race
+    // with initialize() and overwrite the home screen or activate twice.
+    await initialize();
+    if (_disposed || session != null || _handlingUri) return;
+    _handlingUri = true;
+    try {
+      final result = await auth.handleCallback(uri);
+      await _activate(result);
+    } on AuthException catch (e) {
+      error = e.message;
+      phase = AppPhase.connect;
+      _notify();
+    } catch (_) {
+      error = 'ログインに失敗しました';
+      phase = AppPhase.connect;
+      _notify();
+    } finally {
+      _handlingUri = false;
+    }
+  }
+
+  Future<void> _activate(StoredSession result) async {
+    _handlingUnauthorized = false;
+    session = result;
+    pendingBaseUrl = result.baseUrl;
+    final api = createApi(result);
+    final controller = ChatController(
+      api: api,
+      notifications: notifications,
+      events: createEvents(result, api),
+      onUnauthorized: _handleUnauthorized,
+    );
+    final previous = chat;
+    chat = controller;
+    phase = AppPhase.home;
+    error = null;
+    _notify();
+    previous?.dispose();
+    await controller.start();
+    if (_disposed || chat != controller || phase != AppPhase.home) return;
+    try {
+      await foregroundService.start();
+    } catch (_) {
+      // Foreground service is Android-only; failure does not block chat.
+    }
+  }
+
+  /// Logs out by discarding the device token stored on this device.
+  Future<void> logout() async {
+    final previous = chat;
+    chat = null;
+    previous?.dispose();
+    try {
+      await foregroundService.stop();
+    } catch (_) {}
+    try {
+      await auth.logout();
+    } catch (_) {}
+    session = null;
+    error = null;
+    phase = AppPhase.connect;
+    _notify();
+  }
+
+  Future<void> _handleUnauthorized() async {
+    if (_handlingUnauthorized || _disposed) return;
+    _handlingUnauthorized = true;
+    final previous = chat;
+    chat = null;
+    previous?.dispose();
+    try {
+      await foregroundService.stop();
+    } catch (_) {}
+    try {
+      await auth.logout();
+    } catch (_) {}
+    session = null;
+    phase = AppPhase.connect;
+    error = 'ログインの有効期限が切れました。もう一度ログインしてください';
+    _notify();
+    _handlingUnauthorized = false;
+  }
+
+  Future<void> openUrl(Uri uri) async {
+    try {
+      await browser.open(uri);
+    } catch (_) {}
+  }
+
+  void clearError() {
+    if (error == null) return;
+    error = null;
+    _notify();
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    chat?.dispose();
+    chat = null;
+    super.dispose();
+  }
+}

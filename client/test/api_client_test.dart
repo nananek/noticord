@@ -1,0 +1,181 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:noticord_client/src/api/api_client.dart';
+
+import 'support/fakes.dart';
+
+void main() {
+  group('ApiClient.normalizeBaseUrl', () {
+    test('strips trailing slashes and keeps path prefix', () {
+      expect(ApiClient.normalizeBaseUrl(' https://example.test/ '), 'https://example.test');
+      expect(ApiClient.normalizeBaseUrl('https://example.test/sub///'), 'https://example.test/sub');
+      expect(ApiClient.normalizeBaseUrl('http://10.0.0.5:8080'), 'http://10.0.0.5:8080');
+    });
+
+    test('rejects invalid URLs', () {
+      expect(() => ApiClient.normalizeBaseUrl(''), throwsA(isA<ApiException>()));
+      expect(() => ApiClient.normalizeBaseUrl('example.test'), throwsA(isA<ApiException>()));
+      expect(() => ApiClient.normalizeBaseUrl('ftp://example.test'), throwsA(isA<ApiException>()));
+      expect(() => ApiClient.normalizeBaseUrl('https://user:pass@example.test'), throwsA(isA<ApiException>()));
+      expect(() => ApiClient.normalizeBaseUrl('https://example.test?x=1'), throwsA(isA<ApiException>()));
+    });
+  });
+
+  test('fetchChannels calls the admin endpoint with a bearer token', () async {
+    final mock = RecordingMockClient((request) async {
+      return jsonResponse([
+        channelJson(id: 'c1', name: 'general', topic: '通知', groupId: 'g1', badge: false),
+        channelJson(id: 'c2', name: 'alerts', notify: false),
+      ]);
+    });
+    final api = ApiClient(
+      baseUrl: 'https://noticord.example/',
+      token: 'device-token',
+      httpClient: mock.client,
+    );
+
+    final channels = await api.fetchChannels();
+
+    expect(mock.requests.single.url.toString(), 'https://noticord.example/api/channels');
+    expect(mock.requests.single.headers['Authorization'], 'Bearer device-token');
+    expect(channels, hasLength(2));
+    expect(channels[0].name, 'general');
+    expect(channels[0].topic, '通知');
+    expect(channels[0].groupId, 'g1');
+    expect(channels[0].badge, isFalse);
+    expect(channels[1].notify, isFalse);
+  });
+
+  test('fetchGroups parses groups', () async {
+    final mock = RecordingMockClient((request) async {
+      return jsonResponse([groupJson(id: 'g1', name: '運用', collapsed: true)]);
+    });
+    final api = ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client);
+
+    final groups = await api.fetchGroups();
+
+    expect(mock.requests.single.url.path, '/api/groups');
+    expect(groups.single.name, '運用');
+    expect(groups.single.collapsed, isTrue);
+  });
+
+  test('fetchMessages sends limit and parses embeds/components JSON strings', () async {
+    final embedJson = jsonEncode([
+      {
+        'title': 'Disk usage 92%',
+        'description': 'host-1 /var is almost full',
+        'color': 0x2F5D50,
+      },
+    ]);
+    final componentJson = jsonEncode([
+      {
+        'type': 1,
+        'components': [
+          {'type': 2, 'style': 1, 'label': 'Ack', 'custom_id': 'ack:1'},
+          {'type': 2, 'style': 5, 'label': 'Open', 'url': 'https://example.test/incident/1'},
+        ],
+      },
+    ]);
+    final mock = RecordingMockClient((request) async {
+      return jsonResponse([
+        messageJson(
+          id: 42,
+          content: '警告',
+          embeds: embedJson,
+          components: componentJson,
+        ),
+      ]);
+    });
+    final api = ApiClient(
+      baseUrl: 'https://noticord.example/sub',
+      token: 't',
+      httpClient: mock.client,
+    );
+
+    final messages = await api.fetchMessages('ch/1', limit: 50);
+
+    final url = mock.requests.single.url;
+    expect(url.path, '/sub/api/channels/ch%2F1/messages');
+    expect(url.queryParameters['limit'], '50');
+    final message = messages.single;
+    expect(message.id, '42');
+    expect(message.content, '警告');
+    expect(message.embeds.single.title, 'Disk usage 92%');
+    expect(message.embeds.single.description, 'host-1 /var is almost full');
+    expect(message.embeds.single.color, 0x2F5D50);
+    expect(message.components.single.type, 1);
+    expect(message.components.single.items.first.customId, 'ack:1');
+    expect(message.components.single.items.last.isLinkButton, isTrue);
+  });
+
+  test('interact posts custom_id to the message interact endpoint', () async {
+    final mock = RecordingMockClient((request) async {
+      return jsonResponse({'ok': true});
+    });
+    final api = ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client);
+
+    await api.interact('42', 'ack:1');
+
+    final request = mock.requests.single;
+    expect(request.method, 'POST');
+    expect(request.url.path, '/api/messages/42/interact');
+    expect(request.headers['Authorization'], 'Bearer t');
+    expect(request.headers['Content-Type'], startsWith('application/json'));
+    expect(jsonDecode(request.body), {'custom_id': 'ack:1'});
+  });
+
+  test('interact maps 503 bot_not_connected to InteractionException', () async {
+    final mock = RecordingMockClient((request) async {
+      return jsonResponse({'error': 'bot_not_connected'}, status: 503);
+    });
+    final api = ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client);
+
+    await expectLater(
+      api.interact('42', 'ack:1'),
+      throwsA(
+        isA<InteractionException>()
+            .having((e) => e.code, 'code', 'bot_not_connected')
+            .having((e) => e.statusCode, 'statusCode', 503),
+      ),
+    );
+  });
+
+  test('401 responses raise UnauthorizedException', () async {
+    final mock = RecordingMockClient((request) async {
+      return jsonResponse({'error': 'unauthorized'}, status: 401);
+    });
+    final api = ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client);
+
+    await expectLater(api.fetchChannels(), throwsA(isA<UnauthorizedException>()));
+  });
+
+  test('setGroupCollapsed patches the group endpoint', () async {
+    final mock = RecordingMockClient((request) async => jsonResponse({'ok': true}));
+    final api = ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client);
+
+    await api.setGroupCollapsed('g1', true);
+
+    final request = mock.requests.single;
+    expect(request.method, 'PATCH');
+    expect(request.url.path, '/api/groups/g1');
+    expect(jsonDecode(request.body), {'collapsed': true});
+  });
+
+  test('non-2xx responses raise ApiException with the server error', () async {
+    final mock = RecordingMockClient((request) async {
+      return http.Response.bytes(
+        utf8.encode(jsonEncode({'error': 'boom'})),
+        500,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final api = ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client);
+
+    await expectLater(
+      api.fetchChannels(),
+      throwsA(isA<ApiException>().having((e) => e.message, 'message', 'boom')),
+    );
+  });
+}

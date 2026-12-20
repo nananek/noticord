@@ -1,0 +1,5 @@
+repo_url: https://nananek.github.io/noticord/fdroid/repo
+repo_name: noticord
+repo_description: セルフホスト型通知ビューア noticord のクライアント
+archive_older: 0
+make_current_version_link: false
