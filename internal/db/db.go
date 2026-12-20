@@ -15,6 +15,8 @@ import (
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 	_ "modernc.org/sqlite"
+
+	"noticord/internal/snowflake"
 )
 
 const schema = `
@@ -62,13 +64,17 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 
 CREATE TABLE IF NOT EXISTS messages (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  snowflake  TEXT NOT NULL DEFAULT '',
   token_id   TEXT,
   channel_id TEXT,
   username   TEXT NOT NULL DEFAULT '',
   avatar     TEXT NOT NULL DEFAULT '',
   content    TEXT NOT NULL DEFAULT '',
-  embeds     TEXT NOT NULL DEFAULT '',
+  embeds     TEXT NOT NULL DEFAULT '[]',
+  components TEXT NOT NULL DEFAULT '[]',
+  author_id  TEXT NOT NULL DEFAULT '',
   raw        TEXT NOT NULL DEFAULT '',
+  edited_at  INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(created_at DESC);
@@ -124,6 +130,26 @@ CREATE TABLE IF NOT EXISTS webauthn_ceremonies (
   expires_at   INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_webauthn_ceremonies_expires ON webauthn_ceremonies(expires_at);
+
+-- Bot の interaction。応答に使う token は平文を保存せず SHA-256 ハッシュだけを持つ。
+CREATE TABLE IF NOT EXISTS bot_interactions (
+  id                  TEXT PRIMARY KEY,
+  token_hash          TEXT NOT NULL,
+  application_id      TEXT NOT NULL,
+  guild_id            TEXT NOT NULL DEFAULT '',
+  channel_id          TEXT NOT NULL,
+  message_id          INTEGER NOT NULL,
+  user_id             TEXT NOT NULL DEFAULT '',
+  custom_id           TEXT NOT NULL DEFAULT '',
+  status              TEXT NOT NULL DEFAULT 'pending',
+  response_type       INTEGER NOT NULL DEFAULT 0,
+  response_data       TEXT NOT NULL DEFAULT '',
+  original_message_id INTEGER NOT NULL DEFAULT 0,
+  created_at          INTEGER NOT NULL,
+  expires_at          INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bot_interactions_expires ON bot_interactions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_bot_interactions_token ON bot_interactions(token_hash);
 `
 
 // Open は SQLite を開き、スキーマ適用と旧DBのマイグレーションを行う。
@@ -141,6 +167,10 @@ func Open(path string) (*sql.DB, error) {
 		return nil, err
 	}
 	if err := migrate(d); err != nil {
+		d.Close()
+		return nil, err
+	}
+	if _, err := EnsureBotIdentity(d); err != nil {
 		d.Close()
 		return nil, err
 	}
@@ -182,6 +212,10 @@ func migrate(d *sql.DB) error {
 		{"tokens", "channel_id", "ALTER TABLE tokens ADD COLUMN channel_id TEXT"},
 		{"messages", "channel_id", "ALTER TABLE messages ADD COLUMN channel_id TEXT"},
 		{"messages", "avatar", "ALTER TABLE messages ADD COLUMN avatar TEXT NOT NULL DEFAULT ''"},
+		{"messages", "snowflake", "ALTER TABLE messages ADD COLUMN snowflake TEXT NOT NULL DEFAULT ''"},
+		{"messages", "components", "ALTER TABLE messages ADD COLUMN components TEXT NOT NULL DEFAULT '[]'"},
+		{"messages", "author_id", "ALTER TABLE messages ADD COLUMN author_id TEXT NOT NULL DEFAULT ''"},
+		{"messages", "edited_at", "ALTER TABLE messages ADD COLUMN edited_at INTEGER NOT NULL DEFAULT 0"},
 		// チャンネルのグルーピングと通知設定(既定はグループ無し・全ON)。
 		{"channels", "group_id", "ALTER TABLE channels ADD COLUMN group_id TEXT"},
 		{"channels", "notify", "ALTER TABLE channels ADD COLUMN notify INTEGER NOT NULL DEFAULT 1"},
@@ -199,6 +233,9 @@ func migrate(d *sql.DB) error {
 		}
 	}
 	if err := migrateAttachmentPublicIDs(d); err != nil {
+		return err
+	}
+	if err := migrateMessageSnowflakes(d); err != nil {
 		return err
 	}
 
@@ -219,6 +256,34 @@ func migrate(d *sql.DB) error {
 		return err
 	}
 	return nil
+}
+
+// migrateMessageSnowflakes assigns Discord-shaped IDs to messages stored before
+// the snowflake column existed. Every message gets a distinct ID exactly once.
+func migrateMessageSnowflakes(d *sql.DB) error {
+	rows, err := d.Query("SELECT id FROM messages WHERE snowflake IS NULL OR snowflake='' ORDER BY id")
+	if err != nil {
+		return err
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := d.Exec("UPDATE messages SET snowflake=? WHERE id=?", snowflake.Next(), id); err != nil {
+			return err
+		}
+	}
+	_, err = d.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_snowflake ON messages(snowflake) WHERE snowflake <> ''")
+	return err
 }
 
 // migrateAttachmentPublicIDs gives attachments created before public IDs were
@@ -743,13 +808,17 @@ func DeleteSubscriptionByEndpoint(d *sql.DB, endpoint string) error {
 
 type Message struct {
 	ID          int64        `json:"id"`
+	Snowflake   string       `json:"-"`
 	TokenID     string       `json:"token_id"`
 	ChannelID   string       `json:"channel_id"`
 	Username    string       `json:"username"`
 	Avatar      string       `json:"avatar"`
 	Content     string       `json:"content"`
 	Embeds      string       `json:"embeds"`
+	Components  string       `json:"components"`
+	AuthorID    string       `json:"-"`
 	Raw         string       `json:"raw"`
+	EditedAt    int64        `json:"edited_at,omitempty"`
 	CreatedAt   int64        `json:"created_at"`
 	Attachments []Attachment `json:"attachments,omitempty"`
 }
@@ -769,13 +838,26 @@ type Attachment struct {
 	URL         string `json:"url,omitempty"`
 }
 
-func AddMessage(d *sql.DB, m Message) (int64, error) {
+func normalizeMessage(m *Message) {
 	if m.CreatedAt == 0 {
 		m.CreatedAt = time.Now().Unix()
 	}
+	if m.Snowflake == "" {
+		m.Snowflake = snowflake.Next()
+	}
+	if m.Embeds == "" {
+		m.Embeds = "[]"
+	}
+	if m.Components == "" {
+		m.Components = "[]"
+	}
+}
+
+func AddMessage(d *sql.DB, m Message) (int64, error) {
+	normalizeMessage(&m)
 	res, err := d.Exec(
-		"INSERT INTO messages(token_id,channel_id,username,avatar,content,embeds,raw,created_at) VALUES(?,?,?,?,?,?,?,?)",
-		m.TokenID, m.ChannelID, m.Username, m.Avatar, m.Content, m.Embeds, m.Raw, m.CreatedAt)
+		"INSERT INTO messages(snowflake,token_id,channel_id,username,avatar,content,embeds,components,author_id,raw,edited_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+		m.Snowflake, m.TokenID, m.ChannelID, m.Username, m.Avatar, m.Content, m.Embeds, m.Components, m.AuthorID, m.Raw, m.EditedAt, m.CreatedAt)
 	if err != nil {
 		return 0, err
 	}
@@ -785,9 +867,7 @@ func AddMessage(d *sql.DB, m Message) (int64, error) {
 // AddMessageWithAttachments はメッセージと添付を単一トランザクションで保存する。
 // 途中で失敗しても、履歴や BLOB の残骸を残さない。
 func AddMessageWithAttachments(d *sql.DB, m Message, attachments []Attachment) (int64, []Attachment, error) {
-	if m.CreatedAt == 0 {
-		m.CreatedAt = time.Now().Unix()
-	}
+	normalizeMessage(&m)
 	tx, err := d.Begin()
 	if err != nil {
 		return 0, nil, err
@@ -797,8 +877,8 @@ func AddMessageWithAttachments(d *sql.DB, m Message, attachments []Attachment) (
 		return 0, nil, err
 	}
 	res, err := tx.Exec(
-		"INSERT INTO messages(token_id,channel_id,username,avatar,content,embeds,raw,created_at) VALUES(?,?,?,?,?,?,?,?)",
-		m.TokenID, m.ChannelID, m.Username, m.Avatar, m.Content, m.Embeds, m.Raw, m.CreatedAt)
+		"INSERT INTO messages(snowflake,token_id,channel_id,username,avatar,content,embeds,components,author_id,raw,edited_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+		m.Snowflake, m.TokenID, m.ChannelID, m.Username, m.Avatar, m.Content, m.Embeds, m.Components, m.AuthorID, m.Raw, m.EditedAt, m.CreatedAt)
 	if err != nil {
 		return rollback(err)
 	}
@@ -840,14 +920,14 @@ func insertAttachments(tx *sql.Tx, messageID int64, attachments []Attachment) ([
 	return out, nil
 }
 
-const messageCols = "id,COALESCE(token_id,''),COALESCE(channel_id,''),username,avatar,content,embeds,raw,created_at"
+const messageCols = "id,COALESCE(snowflake,''),COALESCE(token_id,''),COALESCE(channel_id,''),username,avatar,content,embeds,COALESCE(components,'[]'),COALESCE(author_id,''),raw,edited_at,created_at"
 
 func scanMessages(rows *sql.Rows) ([]Message, error) {
 	defer rows.Close()
 	var out []Message
 	for rows.Next() {
 		var m Message
-		if err := rows.Scan(&m.ID, &m.TokenID, &m.ChannelID, &m.Username, &m.Avatar, &m.Content, &m.Embeds, &m.Raw, &m.CreatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.Snowflake, &m.TokenID, &m.ChannelID, &m.Username, &m.Avatar, &m.Content, &m.Embeds, &m.Components, &m.AuthorID, &m.Raw, &m.EditedAt, &m.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -886,7 +966,7 @@ func ListMessagesByChannel(d *sql.DB, channelID string, limit int) ([]Message, e
 func GetMessage(d *sql.DB, id int64) (*Message, error) {
 	var m Message
 	err := d.QueryRow("SELECT "+messageCols+" FROM messages WHERE id=?", id).
-		Scan(&m.ID, &m.TokenID, &m.ChannelID, &m.Username, &m.Avatar, &m.Content, &m.Embeds, &m.Raw, &m.CreatedAt)
+		Scan(&m.ID, &m.Snowflake, &m.TokenID, &m.ChannelID, &m.Username, &m.Avatar, &m.Content, &m.Embeds, &m.Components, &m.AuthorID, &m.Raw, &m.EditedAt, &m.CreatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -899,6 +979,39 @@ func GetMessage(d *sql.DB, id int64) (*Message, error) {
 		return nil, attachErr
 	}
 	return &m, nil
+}
+
+// GetMessageBySnowflake は Discord 互換 API の snowflake ID で1件取得する。
+func GetMessageBySnowflake(d *sql.DB, id string) (*Message, error) {
+	var m Message
+	err := d.QueryRow("SELECT "+messageCols+" FROM messages WHERE snowflake=?", id).
+		Scan(&m.ID, &m.Snowflake, &m.TokenID, &m.ChannelID, &m.Username, &m.Avatar, &m.Content, &m.Embeds, &m.Components, &m.AuthorID, &m.Raw, &m.EditedAt, &m.CreatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	m.Attachments, err = ListAttachmentsByMessage(d, m.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+// UpdateMessageBody は本文・embed・components を差し替える(Bot REST / interaction 用)。
+// 送信者・添付・ID は保持し、edited_at を更新する。
+func UpdateMessageBody(d *sql.DB, id int64, content, embeds, components, raw string, editedAt int64) error {
+	if embeds == "" {
+		embeds = "[]"
+	}
+	if components == "" {
+		components = "[]"
+	}
+	_, err := d.Exec(
+		"UPDATE messages SET content=?, embeds=?, components=?, raw=?, edited_at=? WHERE id=?",
+		content, embeds, components, raw, editedAt, id)
+	return err
 }
 
 // UpdateMessage は本文・embed・表示名・avatar・raw を上書きする(Discord の PATCH 相当)。

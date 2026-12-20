@@ -25,6 +25,7 @@ import (
 	"noticord/internal/broker"
 	"noticord/internal/config"
 	"noticord/internal/db"
+	"noticord/internal/gateway"
 	"noticord/internal/ingest"
 	"noticord/internal/push"
 	"noticord/web"
@@ -67,6 +68,9 @@ func main() {
 	if _, err := db.DeleteExpiredCeremonies(d, time.Now()); err != nil {
 		log.Printf("prune ceremonies: %v", err)
 	}
+	if err := db.PruneExpiredInteractions(d, time.Now().Unix()); err != nil {
+		log.Printf("prune interactions: %v", err)
+	}
 
 	vapid, err := db.EnsureVAPID(d, cfg.VAPIDSubject)
 	if err != nil {
@@ -75,7 +79,12 @@ func main() {
 	log.Printf("VAPID public key: %s", vapid.Public)
 
 	bkr := broker.New()
-	s := &server{db: d, cfg: cfg, broker: bkr}
+	hub, err := gateway.NewHub(d)
+	if err != nil {
+		log.Fatalf("gateway: %v", err)
+	}
+	s := &server{db: d, cfg: cfg, broker: bkr, gateway: hub}
+	hub.GatewayURL = s.websocketURL
 
 	static, err := fs.Sub(web.FS, "static")
 	if err != nil {
@@ -85,7 +94,7 @@ func main() {
 
 	// Discord 互換の受信は UDS で listen する(Webhook ノードの tailscale serve が直結する唯一の接点)。
 	// ここには受信ルートしか載せないので、管理 API/履歴はソケットからは触れられない。
-	startIngestServer(d, cfg, bkr)
+	startIngestServer(d, cfg, bkr, hub)
 
 	hs := &http.Server{
 		Addr:              cfg.Listen,
@@ -171,6 +180,24 @@ func (s *server) routes(static http.Handler) http.Handler {
 	// 開いている画面へのリアルタイム配信(SSE)
 	mux.Handle("GET /api/events", s.protect(s.events))
 
+	// Discord 互換 Bot API / Gateway
+	mux.HandleFunc("GET /gateway", func(w http.ResponseWriter, r *http.Request) {
+		h := s.botHub()
+		if h == nil {
+			http.Error(w, "gateway unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		h.ServeWS(w, r)
+	})
+	botAPI := s.botAPIHandler()
+	for _, method := range []string{"GET", "POST", "PATCH", "DELETE", "PUT"} {
+		mux.Handle(method+" /api/v10/", botAPI)
+	}
+	mux.Handle("GET /api/bot", s.protect(s.getBotInfo))
+	mux.Handle("POST /api/bot/token", s.protect(s.issueBotToken))
+	mux.Handle("DELETE /api/bot/token", s.protect(s.revokeBotToken))
+	mux.Handle("POST /api/messages/{id}/interact", s.protect(s.interactMessage))
+
 	// PWA 静的ファイル
 	mux.Handle("GET /", static)
 
@@ -178,7 +205,7 @@ func (s *server) routes(static http.Handler) http.Handler {
 }
 
 // startIngestServer は受信専用ハンドラを UDS で公開する。
-func startIngestServer(d *sql.DB, cfg config.Admin, bkr *broker.Broker) {
+func startIngestServer(d *sql.DB, cfg config.Admin, bkr *broker.Broker, hub *gateway.Hub) {
 	if err := os.MkdirAll(filepath.Dir(cfg.IngestSocket), 0o770); err != nil {
 		log.Fatalf("ingest socket dir: %v", err)
 	}
@@ -194,6 +221,18 @@ func startIngestServer(d *sql.DB, cfg config.Admin, bkr *broker.Broker) {
 	}
 
 	h := &ingest.Handler{DB: d, KeepMessages: cfg.KeepMessages, Debug: cfg.Debug, Broker: bkr}
+	if hub != nil {
+		h.OnEvent = func(kind string, m db.Message) {
+			switch kind {
+			case "message":
+				hub.DispatchMessageCreate(&m)
+			case "update":
+				hub.DispatchMessageUpdate(&m)
+			case "delete":
+				hub.DispatchMessageDelete(&m)
+			}
+		}
+	}
 	imux := http.NewServeMux()
 	h.Routes(imux)
 	isrv := &http.Server{Handler: imux, ReadHeaderTimeout: 10 * time.Second}
@@ -223,6 +262,27 @@ type server struct {
 
 	mediaMu     sync.Mutex
 	mediaSecret []byte // /api/media の署名鍵(初回利用時に DB から読み込む)
+
+	gateway *gateway.Hub
+	hubOnce sync.Once
+}
+
+// botHub は Bot 用 Gateway Hub を返す。テスト等で main を通らずに
+// server を組み立てた場合も、初回利用時に DB から作る。
+func (s *server) botHub() *gateway.Hub {
+	s.hubOnce.Do(func() {
+		if s.gateway != nil || s.db == nil {
+			return
+		}
+		h, err := gateway.NewHub(s.db)
+		if err != nil {
+			log.Printf("gateway: %v", err)
+			return
+		}
+		h.GatewayURL = s.websocketURL
+		s.gateway = h
+	})
+	return s.gateway
 }
 
 // ---- Web Push 購読 ----
@@ -642,9 +702,18 @@ func (s *server) deleteMessage(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad id"})
 		return
 	}
+	m, _ := db.GetMessage(s.db, id)
 	if err := db.DeleteMessage(s.db, id); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
+	}
+	if m != nil {
+		if s.broker != nil {
+			s.broker.Publish(broker.Event{Type: "delete", ChannelID: m.ChannelID, Data: map[string]any{"id": strconv.FormatInt(m.ID, 10)}})
+		}
+		if h := s.botHub(); h != nil {
+			h.DispatchMessageDelete(m)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

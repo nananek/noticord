@@ -506,6 +506,34 @@
     .passkey-meta { margin-top: 8px; color: var(--muted); font-size: 14px; display: flex; gap: 16px; flex-wrap: wrap; }
     .passkey-delete { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
     .passkey-empty { color: var(--muted); font-size: 14px; margin: 8px 0; }
+    .bot-info { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; font-size: 14px; margin: 12px 0; }
+    .bot-info dt { color: var(--muted); }
+    .bot-info dd { margin: 0; word-break: break-all; font-family: ui-monospace, Menlo, Consolas, monospace; }
+    .bot-token-box { margin: 8px 0; }
+
+    /* メッセージの components(ボタン) */
+    .components { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .component-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .component-btn {
+      min-height: 36px;
+      padding: 6px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      color: var(--fg);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+    }
+    .component-btn.primary { background: #5865F2; border-color: #5865F2; color: #fff; }
+    .component-btn.secondary { background: var(--surface-alt); color: var(--fg); }
+    .component-btn.success { background: #248046; border-color: #248046; color: #fff; }
+    .component-btn.danger { background: #DA373C; border-color: #DA373C; color: #fff; }
+    .component-btn.link { background: transparent; color: var(--accent); border-color: var(--accent); text-decoration: none; }
+    .component-btn:disabled { opacity: .55; cursor: not-allowed; }
+    .component-btn.primary:hover:not(:disabled), .component-btn.success:hover:not(:disabled), .component-btn.danger:hover:not(:disabled) { filter: brightness(1.08); }
 
     /* 通知設定ボトムシート */
     .sheet-bg { align-items: flex-end; }
@@ -839,6 +867,29 @@
         </div>
         <div class="row wrap">
           <button id="addPasskeyBtn" type="button" data-i18n="security.add_button">パスキーを追加</button>
+        </div>
+      </div>
+
+      <div class="security-section">
+        <h3 data-i18n="security.bot_heading">Bot</h3>
+        <p class="muted" data-i18n="security.bot_desc">Discord 互換の Bot API と Gateway です。Bot ライブラリや AI クライアントには base URL と Bot トークンを設定します。</p>
+        <div id="botTokenStatus" class="muted"></div>
+        <div id="botTokenOnce" class="security-note hidden bot-token-box">
+          <div data-i18n="security.bot_token_once">このトークンは一度だけ表示されます。今すぐコピーしてください。</div>
+          <div class="url" id="botTokenValue"></div>
+          <button id="botTokenCopyBtn" type="button" class="secondary" data-i18n="common.copy">コピー</button>
+        </div>
+        <div class="row wrap">
+          <button id="botTokenIssueBtn" type="button" data-i18n="security.bot_token_issue">トークンを発行</button>
+          <button id="botTokenRevokeBtn" type="button" class="danger" data-i18n="security.bot_token_revoke">トークンを失効</button>
+        </div>
+        <dl class="bot-info">
+          <dt data-i18n="security.bot_base_url">Base URL</dt><dd id="botBaseUrl"></dd>
+          <dt data-i18n="security.bot_application_id">Application ID</dt><dd id="botApplicationId"></dd>
+          <dt data-i18n="security.bot_guild_id">Guild ID</dt><dd id="botGuildId"></dd>
+          <dt data-i18n="security.bot_gateway_url">Gateway URL</dt><dd id="botGatewayUrl"></dd>
+        </dl>
+        <div class="row wrap">
           <span class="grow"></span>
           <button type="button" class="ghost" data-close-modal data-i18n="common.close">閉じる</button>
         </div>

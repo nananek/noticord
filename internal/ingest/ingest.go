@@ -47,6 +47,8 @@ type Handler struct {
 	KeepMessages int
 	Debug        bool           // 受信内容と各購読への送信結果を詳細ログする
 	Broker       *broker.Broker // 受信メッセージを SSE 購読者へリアルタイム配信する
+	// OnEvent は保存後のメッセージ変化(created/update/delete)を Gateway 等へ通知する任意フック。
+	OnEvent func(kind string, m db.Message)
 }
 
 func (h *Handler) debugf(format string, args ...any) {
@@ -195,6 +197,9 @@ func (h *Handler) editMessage(w http.ResponseWriter, r *http.Request) {
 	if h.Broker != nil {
 		h.Broker.Publish(broker.Event{Type: "update", ChannelID: m.ChannelID, Data: m})
 	}
+	if h.OnEvent != nil {
+		h.OnEvent("update", *m)
+	}
 	h.debugf("edit channel=%s webhook=%s(%s) mid=%d content_len=%d embeds=%d",
 		m.ChannelID, t.Name, t.ID, m.ID, len(payload.Content), len(payload.Embeds))
 
@@ -214,6 +219,9 @@ func (h *Handler) deleteMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.Broker != nil {
 		h.Broker.Publish(broker.Event{Type: "delete", ChannelID: m.ChannelID, Data: map[string]any{"id": strconv.FormatInt(m.ID, 10)}})
+	}
+	if h.OnEvent != nil {
+		h.OnEvent("delete", *m)
 	}
 	h.debugf("delete channel=%s webhook=%s(%s) mid=%d", m.ChannelID, t.Name, t.ID, m.ID)
 	w.WriteHeader(http.StatusNoContent)
@@ -350,6 +358,10 @@ func (h *Handler) deliver(w http.ResponseWriter, r *http.Request, t *db.Token, p
 	}
 	msg.ID = msgID
 	msg.Attachments = attachments
+	if full, err := db.GetMessage(h.DB, msgID); err == nil && full != nil {
+		full.Attachments = attachments
+		msg = *full
+	}
 	_ = db.TouchToken(h.DB, t.ID)
 	if h.KeepMessages > 0 {
 		_ = db.PruneMessages(h.DB, h.KeepMessages)
@@ -358,6 +370,9 @@ func (h *Handler) deliver(w http.ResponseWriter, r *http.Request, t *db.Token, p
 	// 開いている画面へリアルタイム配信する(SSE)。履歴は DB が持つので失敗は許容。
 	if h.Broker != nil {
 		h.Broker.Publish(broker.Event{Type: "message", ChannelID: t.ChannelID, Data: msg})
+	}
+	if h.OnEvent != nil {
+		h.OnEvent("message", msg)
 	}
 
 	h.debugf("receive channel=#%s webhook=%s(%s) title=%s body_len=%d embeds=%d attachments=%d",

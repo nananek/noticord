@@ -5,6 +5,7 @@ go 1.27.0
 require (
 	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/go-webauthn/webauthn v0.18.2
+	github.com/gorilla/websocket v1.5.3
 	golang.org/x/crypto v0.59.0
 	golang.org/x/term v0.49.0
 	modernc.org/sqlite v1.64.0
