@@ -52,7 +52,7 @@ SSE は `data: {"type": "message"|"update"|"delete", "channel_id": "...", "data"
   (`flutter_local_notifications`)。
 - Android では `SseForegroundService`(Kotlin)を起動し、データ同期型の
   フォアグラウンドサービスとしてプロセスを維持します。Dart 側からは
-  MethodChannel `jp.nananek.noticord/foreground_service` で start/stop します。
+  MethodChannel `work.chromoly.noticord/foreground_service` で start/stop します。
 - `AndroidManifest.xml` に `POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、
   `FOREGROUND_SERVICE_DATA_SYNC`、`INTERNET` を宣言しています。
 - 再接続は指数バックオフ(初期 1 秒、倍々、上限 30 秒)で行い、401 のときは
@@ -68,12 +68,12 @@ SSE は `data: {"type": "message"|"update"|"delete", "channel_id": "...", "data"
 ### Linux
 
 Linux では `.desktop` ファイルでカスタムスキームを関連付けます。
-`linux/jp.nananek.noticord.desktop` を同梱しているので、ビルド後に配置してください。
+`linux/work.chromoly.noticord.desktop` を同梱しているので、ビルド後に配置してください。
 
 ```bash
-install -Dm644 linux/jp.nananek.noticord.desktop \
-  ~/.local/share/applications/jp.nananek.noticord.desktop
-xdg-mime default jp.nananek.noticord.desktop x-scheme-handler/noticord
+install -Dm644 linux/work.chromoly.noticord.desktop \
+  ~/.local/share/applications/work.chromoly.noticord.desktop
+xdg-mime default work.chromoly.noticord.desktop x-scheme-handler/noticord
 ```
 
 `Exec=` はビルドしたバイナリの絶対パスに書き換えてください。詳細は
@@ -144,7 +144,7 @@ secrets から `client/android/key.properties` と `client/android/release.jks`
 - バージョンはタグから `VERSION_NAME`(先頭の `v` を除く)、
   `GITHUB_RUN_NUMBER` を `VERSION_CODE` として
   `flutter build apk --release --build-name --build-number` に渡します。
-- application_id は `jp.nananek.noticord` です。
+- application_id は `work.chromoly.noticord` です。
 
 F-Droid リポジトリの構築と配布手順は [`../fdroid/README.md`](../fdroid/README.md)
 を参照してください。

@@ -6,8 +6,8 @@ F-Droid リポジトリを生成して Pages へデプロイします。
 
 - リポジトリ URL: `https://nananek.github.io/noticord/fdroid/repo`
 - ランディングページ: `https://nananek.github.io/noticord/fdroid/`
-- application_id: `jp.nananek.noticord`
-- メタデータ: [`metadata/jp.nananek.noticord.yml`](metadata/jp.nananek.noticord.yml)
+- application_id: `work.chromoly.noticord`
+- メタデータ: [`metadata/work.chromoly.noticord.yml`](metadata/work.chromoly.noticord.yml)
 
 ## 初回セットアップ
 
@@ -73,7 +73,7 @@ git push origin v0.1.0
 
 1. secrets から `client/android/key.properties` と `client/android/release.jks` を生成
 2. `flutter build apk --release --build-name="$VERSION_NAME" --build-number="$VERSION_CODE"` で release APK をビルド
-3. APK を `fdroid/repo/jp.nananek.noticord_${VERSION_CODE}.apk` に配置
+3. APK を `fdroid/repo/work.chromoly.noticord_${VERSION_CODE}.apk` に配置
 4. `fdroid update` で `index-v1.jar` / `index-v2.json` / アイコンを生成
 5. `public/` に Pages 用のリポジトリとランディングページを組み立てる
    (`fdroid/landing.html` の `__REPO_URL__` と `__FINGERPRINT__` を置換)
@@ -109,7 +109,7 @@ flutter build apk --release --build-name=0.1.0 --build-number=1
 cd ..
 mkdir -p fdroid/repo
 cp client/build/app/outputs/flutter-apk/app-release.apk \
-  fdroid/repo/jp.nananek.noticord_1.apk
+  fdroid/repo/work.chromoly.noticord_1.apk
 cd fdroid
 
 cat >> config.yml <<EOF
@@ -127,6 +127,6 @@ fdroid update --verbose
 
 - このリポジトリは **自前配布** です。f-droid.org への収録申請は別作業です。
 - `fdroid/keystore.jks`、`client/android/release.jks`、`client/android/key.properties` はコミットしません。
-- `fdroid/metadata/jp.nananek.noticord.yml` の `License` は仮に `Proprietary` としています。
+- `fdroid/metadata/work.chromoly.noticord.yml` の `License` は仮に `Proprietary` としています。
   リポジトリのライセンス方針に合わせて更新してください。
 - F-Droid クライアントは同じ署名の APK だけを更新として受理します。アプリ署名鍵を変えると、利用者は一度アンインストールする必要があります。

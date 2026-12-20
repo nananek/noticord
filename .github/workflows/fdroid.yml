@@ -99,7 +99,7 @@ jobs:
           cp client/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png \
             fdroid/repo/icons/icon.png
           cp client/build/app/outputs/flutter-apk/app-release.apk \
-            "fdroid/repo/jp.nananek.noticord_${VERSION_CODE}.apk"
+            "fdroid/repo/work.chromoly.noticord_${VERSION_CODE}.apk"
           echo "$FDROID_KEYSTORE_BASE64" | base64 -d > fdroid/keystore.jks
           cat >> fdroid/config.yml <<EOF2
           keystore: keystore.jks

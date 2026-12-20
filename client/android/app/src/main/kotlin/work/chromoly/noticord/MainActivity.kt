@@ -1,4 +1,4 @@
-package jp.nananek.noticord
+package work.chromoly.noticord
 
 import android.content.Intent
 import android.os.Build
@@ -7,7 +7,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    private val channelName = "jp.nananek.noticord/foreground_service"
+    private val channelName = "work.chromoly.noticord/foreground_service"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

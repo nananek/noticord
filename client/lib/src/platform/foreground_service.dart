@@ -8,7 +8,7 @@ abstract class ForegroundConnectionService {
 
 class AndroidForegroundConnectionService implements ForegroundConnectionService {
   AndroidForegroundConnectionService({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel('jp.nananek.noticord/foreground_service');
+    : _channel = channel ?? const MethodChannel('work.chromoly.noticord/foreground_service');
 
   final MethodChannel _channel;
 

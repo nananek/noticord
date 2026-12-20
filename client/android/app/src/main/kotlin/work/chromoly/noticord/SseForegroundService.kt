@@ -1,4 +1,4 @@
-package jp.nananek.noticord
+package work.chromoly.noticord
 
 import android.app.Notification
 import android.app.NotificationChannel

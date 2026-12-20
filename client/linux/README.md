@@ -3,12 +3,12 @@
 ## ディープリンク (`noticord://auth`) の登録
 
 Linux では `.desktop` ファイルと `xdg-mime` でカスタムスキームを関連付けます。
-リポジトリには [`jp.nananek.noticord.desktop`](jp.nananek.noticord.desktop) を同梱しています。
+リポジトリには [`work.chromoly.noticord.desktop`](work.chromoly.noticord.desktop) を同梱しています。
 
 ```bash
 # ビルド後のバイナリを PATH に置くか、Exec= を絶対パスに書き換える
-install -Dm644 linux/jp.nananek.noticord.desktop ~/.local/share/applications/jp.nananek.noticord.desktop
-xdg-mime default jp.nananek.noticord.desktop x-scheme-handler/noticord
+install -Dm644 linux/work.chromoly.noticord.desktop ~/.local/share/applications/work.chromoly.noticord.desktop
+xdg-mime default work.chromoly.noticord.desktop x-scheme-handler/noticord
 ```
 
 `flutter run -d linux` で起動した場合は `noticord_client` が PATH に無いことがあるため、
