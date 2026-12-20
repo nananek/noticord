@@ -312,6 +312,22 @@ func (s *server) verifyPassword(password string) bool {
 	return err == nil && ok
 }
 
+// verifyPasswordLimited はログイン済み画面でのパスワード再確認にも
+// ログインと同じ試行制限をかける。失敗時は応答を書いて false を返す。
+func (s *server) verifyPasswordLimited(w http.ResponseWriter, password string) bool {
+	limiter := s.getLimiter()
+	if retry, ok := limiter.allow(); !ok {
+		writeRateLimited(w, retry)
+		return false
+	}
+	if !s.verifyPassword(password) {
+		limiter.fail()
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "invalid_password"})
+		return false
+	}
+	return true
+}
+
 func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Username string `json:"username"`

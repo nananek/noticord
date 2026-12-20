@@ -90,6 +90,10 @@ func (s *server) startCeremony(w http.ResponseWriter, kind, sessionHash, name st
 		return err
 	}
 	now := s.now()
+	// 期限切れの ceremony / session を掃除し、未認証の options 要求で
+	// テーブルが際限なく増えないようにする。
+	_, _ = db.DeleteExpiredCeremonies(s.db, now)
+	_, _ = db.DeleteExpiredSessions(s.db, now)
 	if err := db.CreateCeremony(s.db, db.Ceremony{
 		TokenHash:   hashToken(token),
 		Kind:        kind,
@@ -219,8 +223,7 @@ func (s *server) passkeyRegisterOptions(w http.ResponseWriter, r *http.Request) 
 	if err := decodeJSON(w, r, &body, maxSmallBody); err != nil {
 		return
 	}
-	if !s.verifyPassword(body.Password) {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "invalid_password"})
+	if !s.verifyPasswordLimited(w, body.Password) {
 		return
 	}
 	name := strings.TrimSpace(body.Name)
@@ -530,8 +533,7 @@ func (s *server) deletePasskey(w http.ResponseWriter, r *http.Request) {
 	if err := decodeJSON(w, r, &body, maxSmallBody); err != nil {
 		return
 	}
-	if !s.verifyPassword(body.Password) {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "invalid_password"})
+	if !s.verifyPasswordLimited(w, body.Password) {
 		return
 	}
 	id := r.PathValue("id")
