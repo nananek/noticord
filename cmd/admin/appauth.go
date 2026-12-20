@@ -24,10 +24,15 @@ const (
 	deviceAuthBindingPrefix = "device:"
 )
 
-// appAuthRedirectURIs はアプリ認証の戻り先として許可する redirect_uri の一覧。
-// カスタムスキームのみ許可し、将来の追加はここに足す。
-var appAuthRedirectURIs = map[string]bool{
-	"noticord://auth": true,
+// appAuthRedirectTarget はアプリ認証の戻り先として許可する redirect_uri に対応する
+// 戻り先を返す。戻り先はリクエストの値をそのまま使わず、許可した場合だけ
+// ここで定義した定数を返す。カスタムスキームのみ許可し、将来の追加はここに足す。
+func appAuthRedirectTarget(redirectURI string) (string, bool) {
+	switch redirectURI {
+	case "noticord://auth":
+		return "noticord://auth", true
+	}
+	return "", false
 }
 
 // deviceAuth はデバイストークン(Bearer)の認証を解決する。
@@ -58,7 +63,8 @@ func (s *server) deviceAuth(token string) (authContext, bool) {
 func (s *server) appAuth(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	redirectURI := q.Get("redirect_uri")
-	if !appAuthRedirectURIs[redirectURI] {
+	target, ok := appAuthRedirectTarget(redirectURI)
+	if !ok {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_redirect_uri"})
 		return
 	}
@@ -89,9 +95,16 @@ func (s *server) appAuth(w http.ResponseWriter, r *http.Request) {
 	params := url.Values{}
 	params.Set("code", code)
 	params.Set("state", state)
+	dest, err := url.Parse(target)
+	if err != nil {
+		log.Printf("parse app auth redirect target: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "server_error"})
+		return
+	}
+	dest.RawQuery = params.Encode()
 	// コードを含む Location をキャッシュさせない。
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, redirectURI+"?"+params.Encode(), http.StatusFound)
+	http.Redirect(w, r, dest.String(), http.StatusFound)
 }
 
 // appAuthExchange は POST /api/app-auth/exchange。1回限りのコードをデバイストークンに交換する。
