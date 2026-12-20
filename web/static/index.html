@@ -209,6 +209,8 @@
       cursor: pointer;
       color: var(--muted);
       user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
     }
     .channel-item:hover { background: var(--surface); color: var(--fg); }
     .channel-item.active { background: var(--accent-soft); color: var(--fg); font-weight: 600; }
@@ -611,8 +613,56 @@
     }
     .toast.show { opacity: 1; }
 
+    /* チャンネル右クリック / 長押しメニュー */
+    .ctx-menu {
+      position: fixed;
+      z-index: 70;
+      min-width: min(224px, calc(100vw - 16px));
+      max-width: min(320px, calc(100vw - 16px));
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 8px 24px rgba(31, 29, 26, .18), 0 2px 6px rgba(31, 29, 26, .08);
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .ctx-menu .ctx-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      min-height: 44px;
+      padding: 8px 16px;
+      border: 1px solid transparent;
+      border-radius: var(--radius);
+      background: transparent;
+      color: var(--fg);
+      font-size: 16px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .ctx-menu .ctx-item:hover:not(:disabled),
+    .ctx-menu .ctx-item:active:not(:disabled) { background: var(--accent-soft); color: var(--fg); }
+    .ctx-menu .ctx-item:focus-visible {
+      background: var(--accent-soft);
+      color: var(--fg);
+      outline: 3px solid var(--focus);
+      outline-offset: -2px;
+    }
+    .ctx-menu .ctx-id {
+      margin-top: 4px;
+      padding: 8px 16px 4px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 14px;
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+      word-break: break-all;
+    }
+
     /* モバイル: サイドバーをドロワー化 */
-    .mobile-only { display: none; }
+    button.mobile-only, .mobile-only { display: none; }
     #drawerScrim { display: none; }
     @media (max-width: 720px) {
       #app { grid-template-columns: minmax(0, 1fr); }
@@ -632,7 +682,7 @@
         z-index: 39;
         background: var(--scrim);
       }
-      .mobile-only { display: inline-flex; }
+      button.mobile-only, .mobile-only { display: inline-flex; }
       .group-head .gmenu, .group-head .ghandle, .channel-item .grip { opacity: 1; }
       .main .header .topic { display: none; }
       .message-row .del { visibility: visible; }
@@ -743,14 +793,6 @@
         </button>
         <span class="title"><span class="hash">#</span><span id="curChannelName">—</span></span>
         <span id="curTopic" class="topic"></span>
-        <button id="settingsBtn" type="button" class="ghost icon-btn"
-          title="チャンネル設定" data-i18n-title="header.settings"
-          aria-label="チャンネル設定" data-i18n-aria-label="header.settings">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path>
-          </svg>
-        </button>
       </div>
       <div id="timeline" class="timeline">
         <p class="center" data-i18n="timeline.select_channel">チャンネルを選択してください</p>
@@ -923,6 +965,19 @@
         <input type="checkbox" id="soundToggle" class="switch">
       </label>
     </div>
+  </div>
+
+  <!-- チャンネル右クリック / 長押しメニュー -->
+  <div id="channelContextMenu" class="ctx-menu hidden" role="menu" tabindex="-1"
+    aria-label="チャンネルメニュー" data-i18n-aria-label="ctx.menu_label"
+    data-channel-id="" data-channel-name="">
+    <button type="button" class="ctx-item" role="menuitem" tabindex="-1"
+      data-action="settings" data-i18n="ctx.settings">チャンネル設定</button>
+    <button type="button" class="ctx-item" role="menuitem" tabindex="-1"
+      data-action="copy-id" data-i18n="ctx.copy_id">チャンネル ID をコピー</button>
+    <button type="button" class="ctx-item" role="menuitem" tabindex="-1"
+      data-action="copy-name" data-i18n="ctx.copy_name">チャンネル名をコピー</button>
+    <div class="ctx-id" id="ctxChannelId"></div>
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

@@ -32,7 +32,10 @@ const I18N = {
     'toast.group_created': 'Group created',
     'toast.group_deleted': 'Group deleted',
     'header.menu': 'Channels',
-    'header.settings': 'Channel settings',
+    'ctx.menu_label': 'Channel menu',
+    'ctx.settings': 'Channel settings',
+    'ctx.copy_id': 'Copy channel ID',
+    'ctx.copy_name': 'Copy channel name',
     'timeline.select_channel': 'Select a channel',
     'timeline.no_channels': 'Create a channel with the "+" button',
     'addch.title': 'Add channel',
@@ -198,7 +201,10 @@ const I18N = {
     'toast.group_created': 'グループを作成しました',
     'toast.group_deleted': 'グループを削除しました',
     'header.menu': 'チャンネル',
-    'header.settings': 'チャンネル設定',
+    'ctx.menu_label': 'チャンネルメニュー',
+    'ctx.settings': 'チャンネル設定',
+    'ctx.copy_id': 'チャンネル ID をコピー',
+    'ctx.copy_name': 'チャンネル名をコピー',
     'timeline.select_channel': 'チャンネルを選択してください',
     'timeline.no_channels': '「＋」からチャンネルを作成してください',
     'addch.title': 'チャンネルを追加',
@@ -1401,12 +1407,212 @@ function channelItem(c) {
     <span class="hash">#</span>
     <span class="cname">${escapeHtml(c.name)}</span>${badge}${mute}`;
   const open = () => { selectChannel(c.id); $('app').classList.remove('drawer-open'); };
-  div.onclick = open;
+  div.addEventListener('click', (e) => {
+    // 長押しでメニューを出した直後の合成 click はチャンネル切替に使わない。
+    if (lpSuppressEl === div) {
+      lpSuppressEl = null;
+      e.preventDefault();
+      e.stopPropagation();
+      const menu = $('channelContextMenu');
+      if (menu && !menu.classList.contains('hidden')) {
+        const first = menu.querySelector('.ctx-item');
+        if (first) first.focus({ preventScroll: true });
+      }
+      return;
+    }
+    open();
+  });
+  div.addEventListener('mousedown', (e) => {
+    if (lpSuppressEl === div) e.preventDefault();
+  });
+  div.addEventListener('pointerdown', (e) => {
+    lpSuppressEl = null; // 新しい操作を始めたら前回の長押し抑制は解除する
+    startLongPress(div, e);
+  });
+  div.addEventListener('contextmenu', (e) => {
+    // ブラウザ標準のメニューは出さず、カスタムメニューを開く。
+    e.preventDefault();
+    e.stopPropagation();
+    cancelLongPress();
+    // 長押し直後にブラウザが同じ要素へ contextmenu を送っても二重に開かない。
+    if (lastLongPressEl === div && Date.now() - lastLongPressAt < 800) return;
+    const r = div.getBoundingClientRect();
+    let x = e.clientX;
+    let y = e.clientY;
+    if (!x && !y) { // キーボード(Shift+F10 / メニューキー)で開いた場合
+      x = r.left + 8;
+      y = r.bottom;
+    }
+    openChannelMenu(div, x, y);
+  });
   div.onkeydown = (e) => {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+    else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault();
+      const r = div.getBoundingClientRect();
+      openChannelMenu(div, r.left + 8, r.bottom);
+    }
   };
   wireChannelDrag(div);
   return div;
+}
+
+// ---- チャンネル右クリック / 長押しメニュー ----
+// メニューが扱う ID は API レスポンスの channel.id を channelItem の data-id に
+// 保持したものをそのまま使う(表示名から組み立てない)。
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_SLOP = 10;
+let lpTimer = null;
+let lpEl = null;
+let lpPointerId = null;
+let lpX = 0;
+let lpY = 0;
+let lpSuppressEl = null;
+let lpSuppressTimer = null;
+let lastTouchPointerAt = 0;
+let lastLongPressAt = 0;
+let lastLongPressEl = null;
+let ctxMenuTrigger = null;
+
+function cancelLongPress() {
+  if (lpTimer !== null) { clearTimeout(lpTimer); lpTimer = null; }
+  lpEl = null;
+  lpPointerId = null;
+}
+
+function startLongPress(el, e) {
+  if (e.pointerType === 'mouse') return; // マウスは contextmenu イベントで開く
+  if (e.isPrimary === false) return;
+  if (e.target && e.target.closest && e.target.closest('.grip')) return; // 並び替えハンドルは対象外
+  lastTouchPointerAt = Date.now();
+  cancelLongPress();
+  lpEl = el;
+  lpPointerId = e.pointerId;
+  lpX = e.clientX;
+  lpY = e.clientY;
+  lpTimer = setTimeout(() => {
+    lpTimer = null;
+    const target = lpEl;
+    if (!target) return;
+    lastLongPressAt = Date.now();
+    lastLongPressEl = target;
+    lpSuppressEl = target;
+    if (lpSuppressTimer !== null) clearTimeout(lpSuppressTimer);
+    lpSuppressTimer = setTimeout(() => {
+      if (lpSuppressEl === target) lpSuppressEl = null;
+    }, 800);
+    openChannelMenu(target, lpX, lpY);
+  }, LONG_PRESS_MS);
+}
+
+function moveLongPress(e) {
+  if (lpTimer === null || e.pointerId !== lpPointerId) return;
+  if (Math.hypot(e.clientX - lpX, e.clientY - lpY) > LONG_PRESS_SLOP) cancelLongPress();
+}
+
+function endLongPress(e) {
+  if (e.pointerId !== lpPointerId) return;
+  cancelLongPress();
+}
+
+// openChannelMenu はチャンネル要素の data-id(API 由来)を使ってメニューを開く。
+function openChannelMenu(el, x, y) {
+  const id = el && el.dataset ? el.dataset.id : '';
+  if (!id) return;
+  const menu = $('channelContextMenu');
+  if (!menu) return;
+  const ch = state.channels.find((c) => c.id === id);
+  const name = ch ? (ch.name || '') : '';
+  menu.dataset.channelId = id;
+  menu.dataset.channelName = name;
+  $('ctxChannelId').textContent = id;
+  ctxMenuTrigger = el;
+  menu.classList.remove('hidden');
+  // 画面端ではみ出さないよう、実測サイズで位置を補正する。
+  menu.style.left = '0px';
+  menu.style.top = '0px';
+  const rect = menu.getBoundingClientRect();
+  const pad = 8;
+  const vw = window.innerWidth || document.documentElement.clientWidth;
+  const vh = window.innerHeight || document.documentElement.clientHeight;
+  let left = x;
+  let top = y;
+  if (left + rect.width > vw - pad) left = vw - pad - rect.width;
+  if (top + rect.height > vh - pad) top = vh - pad - rect.height;
+  if (left < pad) left = pad;
+  if (top < pad) top = pad;
+  menu.style.left = Math.round(left) + 'px';
+  menu.style.top = Math.round(top) + 'px';
+  const first = menu.querySelector('.ctx-item');
+  if (first) first.focus({ preventScroll: true });
+}
+
+function closeChannelMenu(restoreFocus) {
+  const menu = $('channelContextMenu');
+  if (!menu || menu.classList.contains('hidden')) return;
+  menu.classList.add('hidden');
+  menu.dataset.channelId = '';
+  menu.dataset.channelName = '';
+  const trigger = ctxMenuTrigger;
+  ctxMenuTrigger = null;
+  if (restoreFocus && trigger && document.contains(trigger)) {
+    try { trigger.focus({ preventScroll: true }); } catch (_) {}
+  }
+}
+
+function wireChannelContextMenu() {
+  const menu = $('channelContextMenu');
+  if (!menu) return;
+  menu.querySelectorAll('.ctx-item').forEach((item) => {
+    item.addEventListener('click', () => {
+      const id = menu.dataset.channelId || '';
+      const name = menu.dataset.channelName || '';
+      const action = item.dataset.action;
+      if (action === 'settings') {
+        closeChannelMenu(false);
+        openSettings(id);
+      } else if (action === 'copy-id') {
+        closeChannelMenu(true);
+        if (id) copyText(id);
+      } else if (action === 'copy-name') {
+        closeChannelMenu(true);
+        if (name) copyText(name);
+      }
+    });
+  });
+  menu.addEventListener('keydown', (e) => {
+    const items = Array.from(menu.querySelectorAll('.ctx-item'));
+    if (!items.length) return;
+    const idx = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[(idx + 1) % items.length].focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[idx <= 0 ? items.length - 1 : idx - 1].focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      items[0].focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      items[items.length - 1].focus();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeChannelMenu(true);
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      closeChannelMenu(true);
+    }
+  });
+  // メニュー外クリック / スクロール / リサイズで閉じる。
+  document.addEventListener('pointerdown', (e) => {
+    if (menu.classList.contains('hidden')) return;
+    if (menu.contains(e.target)) return;
+    closeChannelMenu(false);
+  }, true);
+  window.addEventListener('scroll', () => closeChannelMenu(false), true);
+  window.addEventListener('resize', () => closeChannelMenu(false));
 }
 
 function renderChannelList() {
@@ -1480,6 +1686,7 @@ function clearDropMarks() {
 function wireChannelDrag(el) {
   el.addEventListener('dragstart', (e) => {
     e.stopPropagation();
+    if (Date.now() - lastTouchPointerAt < 1000) { e.preventDefault(); return; }
     dragKind = 'channel';
     dragId = el.dataset.id;
     el.classList.add('dragging');
@@ -1936,9 +2143,15 @@ function renderEmbed(e, attachments = []) {
 }
 
 // ---- チャンネル設定モーダル ----
-async function openSettings() {
-  if (!state.current) { toast(tr('settings.no_channel')); return; }
-  const ch = state.channels.find((c) => c.id === state.current);
+async function openSettings(channelId) {
+  const id = channelId || state.current;
+  if (!id) { toast(tr('settings.no_channel')); return; }
+  if (id !== state.current) {
+    // メニューから開いたチャンネルを選択し、保存/削除/Webhook がその設定を触るようにする。
+    await selectChannel(id);
+    $('app').classList.remove('drawer-open');
+  }
+  const ch = state.channels.find((c) => c.id === id);
   if (!ch) return;
   $('setTitle').textContent = tr('settings.heading', { name: ch.name });
   $('setName').value = ch.name;
@@ -2207,7 +2420,6 @@ function wire() {
   $('createChannelBtn').onclick = createChannel;
   $('newChannelName').addEventListener('keydown', (e) => { if (e.key === 'Enter') createChannel(); });
 
-  $('settingsBtn').onclick = openSettings;
   $('saveChannelBtn').onclick = saveChannel;
   $('deleteChannelBtn').onclick = deleteChannel;
   $('createWebhookBtn').onclick = createWebhook;
@@ -2215,6 +2427,10 @@ function wire() {
   $('clearMessagesBtn').onclick = clearMessages;
 
   $('menuBtn').onclick = () => $('app').classList.toggle('drawer-open');
+  document.addEventListener('pointermove', moveLongPress);
+  document.addEventListener('pointerup', endLongPress);
+  document.addEventListener('pointercancel', endLongPress);
+  wireChannelContextMenu();
   // 背面スクリム(右側の余白)タップ: チャンネルは切り替えず閉じるだけ
   $('drawerScrim').onclick = () => $('app').classList.remove('drawer-open');
 
@@ -2224,6 +2440,7 @@ function wire() {
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      closeChannelMenu(false);
       closeModals();
       $('app').classList.remove('drawer-open');
     }
