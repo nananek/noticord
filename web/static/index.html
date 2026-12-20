@@ -515,6 +515,24 @@
     .modal-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
     .modal-head h2 { margin: 0; flex: 1; min-width: 0; }
     .modal-lg { width: min(100%, 760px); }
+    /* 設定モーダル: 外形は固定。タブを切り替えても大きさは変わらない。 */
+    .modal-settings {
+      display: flex;
+      flex-direction: column;
+      width: min(100%, 760px);
+      height: min(680px, calc(100vh - 32px));
+      height: min(680px, calc(100dvh - 32px));
+      max-height: none;
+      overflow: hidden;
+    }
+    .modal-settings .modal-head,
+    .modal-settings .tabs { flex: 0 0 auto; }
+    .modal-settings .tab-panel {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
     .tabs {
       display: flex;
       flex-wrap: wrap;
@@ -914,7 +932,7 @@
 
   <!-- 設定モーダル(セキュリティ / Bot / 端末 / 通知 / 接続情報) -->
   <div id="appSettingsModal" class="modal-bg hidden">
-    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="appSettingsTitle">
+    <div class="modal modal-settings" role="dialog" aria-modal="true" aria-labelledby="appSettingsTitle">
       <div class="modal-head">
         <h2 id="appSettingsTitle" data-i18n="app_settings.title">設定</h2>
         <button type="button" class="ghost icon-btn" data-close-modal
@@ -969,7 +987,7 @@
 
         <div class="security-section">
           <h3 data-i18n="security.login_heading">ログイン</h3>
-          <p class="muted" data-i18n="security.login_desc">この端末のセッションからログアウトします。</p>
+          <p class="muted" data-i18n="security.login_desc">この端末からログアウトします。</p>
           <div class="row wrap">
             <button id="logoutBtn" type="button" class="secondary hidden" data-i18n="logout">ログアウト</button>
           </div>
@@ -977,7 +995,7 @@
       </section>
 
       <section id="settingsPanel-bots" class="tab-panel hidden" role="tabpanel" aria-labelledby="settingsTab-bots">
-        <p class="muted" data-i18n="security.bot_desc">Discord 互換の Bot API と Gateway です。Bot ライブラリや AI クライアントには base URL と Bot トークンを設定します。</p>
+        <p class="muted" data-i18n="security.bot_desc">ここで Bot を作成し、接続に使う Bot トークンを発行します。Bot トークンとチャンネル ID を Bot や AI クライアントに設定すると、このサーバーにメッセージを送れます。必要な値は「接続情報」タブで確認できます。</p>
         <div class="field">
           <label for="newBotName" data-i18n="bots.new_name_label">新しい Bot の名前</label>
           <div class="row wrap">
@@ -997,7 +1015,7 @@
 
       <section id="settingsPanel-devices" class="tab-panel hidden" role="tabpanel" aria-labelledby="settingsTab-devices">
         <h3 data-i18n="security.devices_heading">連携済み端末</h3>
-        <p class="muted" data-i18n="security.devices_desc">アプリからログインした端末です。失効するとその端末のトークンは使えなくなります。</p>
+        <p class="muted" data-i18n="security.devices_desc">アプリからログインした端末の一覧です。使わなくなった端末を「失効」すると、その端末からは使えなくなります。</p>
         <ul id="deviceList" class="passkey-list"></ul>
       </section>
 
@@ -1026,14 +1044,14 @@
 
       <section id="settingsPanel-connection" class="tab-panel hidden" role="tabpanel" aria-labelledby="settingsTab-connection">
         <h3 data-i18n="connection.heading">接続情報</h3>
-        <p class="muted" data-i18n="connection.desc">Bot ライブラリや AI クライアントに設定する値です。</p>
+        <p class="muted" data-i18n="connection.desc">Bot や AI クライアントをつなぐときに使う値です。</p>
         <dl class="bot-info">
           <dt data-i18n="security.bot_base_url">Base URL</dt><dd id="botBaseUrl"></dd>
           <dt data-i18n="security.bot_gateway_url">Gateway URL</dt><dd id="botGatewayUrl"></dd>
           <dt data-i18n="security.bot_guild_id">Guild ID</dt><dd id="botGuildId"></dd>
         </dl>
         <h3 data-i18n="connection.bot_ids_heading">Bot ID(Application ID)</h3>
-        <p class="muted" data-i18n="connection.bot_ids_desc">各 Bot の ID は application ID と bot user ID に共通です。</p>
+        <p class="muted" data-i18n="connection.bot_ids_desc">Bot ID は Bot 1 つにつき 1 つです。接続に使うのは Bot トークンとチャンネル ID です。</p>
         <ul id="botIdList" class="passkey-list"></ul>
       </section>
     </div>
