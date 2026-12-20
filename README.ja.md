@@ -6,6 +6,19 @@ Discord 互換の Webhook URL を払い出し、届いた通知を **PWA に Web
 各種サービス(Grafana / Uptime Kuma / GitHub / アラートマネージャ 等)の「Discord Webhook」送信先に
 noticord の URL を貼るだけで、自分のスマホ/PC に OS 通知が飛びます。embed は Discord 風にレンダリングして履歴表示します。
 
+## Android クライアント(F-Droid)
+
+Android アプリは自前の F-Droid リポジトリで配布しています。
+
+```
+https://nananek.github.io/noticord/fdroid/repo
+```
+
+![F-Droid リポジトリ登録用 QR](docs/fdroid-repo-qr.png)
+
+F-Droid の「リポジトリ」画面で QR コードを読み取るか、上の URL を追加してください。
+詳しい手順は [`fdroid/README.md`](fdroid/README.md) を参照してください。
+
 ## 構成(Tailscale 2ノード / 3サービス)
 
 ```
