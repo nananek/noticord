@@ -6,40 +6,41 @@ Discord 互換の Webhook URL を払い出し、届いた通知を **PWA に Web
 各種サービス(Grafana / Uptime Kuma / GitHub / アラートマネージャ 等)の「Discord Webhook」送信先に
 noticord の URL を貼るだけで、自分のスマホ/PC に OS 通知が飛びます。embed は Discord 風にレンダリングして履歴表示します。
 
-## 構成(3コンテナ)
+## 構成(Tailscale 2ノード / 3サービス)
 
 ```
-            tailnet (HTTPS, MagicDNS)
-                     │
-   ┌─────────────────┴─────────────────┐
-   │   tailscale  ──netns──  admin      │   admin = 中核
-   └───────────────────────────┬────────┘   ・PWA配信/管理API … tailscale netns 上の TCP(127.0.0.1:8080)
-                               │            ・Discord互換受信 … UDS /run/noticord/ingest.sock
-                  /run/noticord/ingest.sock     ・DB / VAPID / Web Push 送信を専有
-                               │
-   ┌───────────────────────────┴────────┐
-   │           cloudflared              │   公開URL → unix:/run/noticord/ingest.sock
-   └────────────────────────────────────┘
-              Cloudflare Tunnel(egress)
+                     tailnet (HTTPS, MagicDNS)
+                       │                      │
+        noticord ノード ┘                      └ noticord-webhook ノード
+   ┌──────────────────────────┐        ┌──────────────────────────────┐
+   │ tailscale ──netns── admin│        │ tailscale-webhook            │
+   │  PWA / 管理API (TCP)     │        │  Discord 互換 URL            │
+   │  受信 (UDS)              │        │  → unix:/run/noticord/ingest.sock
+   └────────────┬─────────────┘        └──────────────┬───────────────┘
+                │   admin が DB / VAPID / Web Push を専有
+                └── /run/noticord/ingest.sock ────────┘
 ```
 
-- **アプリ間のブリッジネットワークは無し**。admin と cloudflared の唯一の接点は **UDS 1本**。
+- **Tailscale ノードは2つ**。`noticord` が管理画面(PWA・管理 API)を公開し、`noticord-webhook` は
+  Discord 互換 Webhook の受信専用です。Webhook は公開インターネットには出さず、tailnet の ACL で
+  許可された端末だけが各ノードに到達できます。
+- **アプリ間のブリッジネットワークは無し**。admin と tailscale-webhook の唯一の接点は
+  **UDS 1本**(`/run/noticord/ingest.sock`)。
 - admin の UDS サーバーには受信ルート(`/api/webhooks/*`)しか載っていないため、
-  仮に cloudflared が乗っ取られても **通知の投函しかできず**、管理 API・履歴・購読情報には到達できません。
-- Web Push 送信は egress を持つ admin 側が行うので、**cloudflared 以外は外向き通信を持ちません**。
+  仮に Webhook ノードが乗っ取られても **通知の投函しかできず**、管理 API・履歴・購読情報には到達できません。
+- Web Push 送信は egress を持つ admin 側が行うので、Webhook ノードの通信は Tailscale と UDS だけです。
 - 自作コンテナ(admin)は `gcr.io/distroless/static:nonroot` で **実体 ~9.5MB(イメージ ~20MB)/ cgo なし / 非 root(uid 65532)**。
 
 | サービス | イメージ | 役割 |
 |---|---|---|
-| tailscale | `tailscale/tailscale` | admin を tailnet に HTTPS 公開(serve) |
+| tailscale | `tailscale/tailscale` | admin を tailnet に HTTPS 公開(ノード `noticord`、serve) |
 | admin | distroless/static:nonroot(自作) | PWA・管理API・受信・DB・Push |
-| cloudflared | `cloudflare/cloudflared` | Discord 互換 URL を公開し UDS へ直結 |
+| tailscale-webhook | `tailscale/tailscale` | tailnet 上の Webhook 受信専用(ノード `noticord-webhook`)。ingest UDS へ中継 |
 
 ## 必要なもの
 
 - Docker / Docker Compose
-- Tailscale アカウント(admin 画面への私的アクセス用)
-- Cloudflare アカウント + 任意のドメイン(Webhook の公開 URL 用)
+- Tailscale アカウント(管理画面用と Webhook 用の **2ノード**)
 
 ## セットアップ
 
@@ -54,20 +55,37 @@ sudo chown -R 65532:65532 data run
 
 ### 2. Tailscale 認証キー
 
-[Tailscale admin > Settings > Keys](https://login.tailscale.com/admin/settings/keys) で Auth key を発行
-(Reusable / Ephemeral 推奨)。tailnet で **HTTPS / MagicDNS** を有効化しておくこと
-(serve が `${TS_CERT_DOMAIN}` の証明書を使うため)。
+[Tailscale admin > Settings > Keys](https://login.tailscale.com/admin/settings/keys) で Auth key を
+**2つ**発行します(Reusable / Ephemeral 推奨)。
 
-### 3. Cloudflare Tunnel
+- `TS_AUTHKEY` … 管理画面ノード(`noticord`)用
+- `TS_AUTHKEY_WEBHOOK` … Webhook ノード(`noticord-webhook`)用
 
-1. Zero Trust > Networks > Tunnels で **Tunnel を作成**し、トークン(`eyJ...`)を控える。
-2. その Tunnel に **Public Hostname** を追加:
-   - Subdomain/Domain: 例 `noticord.example.com`
-   - **Service Type: `Unix Socket`**
-   - **URL: `/run/noticord/ingest.sock`**
+tailnet で **HTTPS / MagicDNS** を有効化しておくこと(serve が `${TS_CERT_DOMAIN}` の証明書を使うため)。
+タグ付きの認証キーを使う場合は、キー作成時にタグを指定します(例: `tag:noticord-webhook`)。
+タグはそのノードに適用される ACL ルールを決めます。
 
-> ダッシュボードに `Unix Socket` が無い場合は locally-managed 構成を使ってください
-> (`config.yml` に `service: unix:/run/noticord/ingest.sock`)。
+### 3. tailnet ACL(管理画面と Webhook のアクセスを分ける)
+
+ノード単位でアクセスを分け、管理画面ノードへは自分の端末だけ、Webhook ノードへは送信元の端末だけを
+許可する方針にします(既定で拒否されるため、それ以外の端末はどちらにも届きません)。ポリシー例:
+
+```json
+{
+  "tagOwners": {
+    "tag:noticord-sender": ["autogroup:admin"]
+  },
+  "acls": [
+    // 管理画面(noticord): 自分の端末だけ
+    { "action": "accept", "src": ["you@example.com"], "dst": ["noticord:443"] },
+    // Webhook ノード(noticord-webhook): 送信元タグを持つ端末だけ
+    { "action": "accept", "src": ["tag:noticord-sender"], "dst": ["noticord-webhook:443"] }
+  ]
+}
+```
+
+ユーザー名やタグは自分の tailnet に合わせて調整してください。Webhook を送る端末も tailnet 内に
+いる必要があり、外部 SaaS からは `noticord-webhook` へ送信できません。
 
 ### 4. .env
 
@@ -78,12 +96,12 @@ $EDITOR .env
 
 | 変数 | 説明 |
 |---|---|
-| `TS_AUTHKEY` | Tailscale Auth key |
-| `TUNNEL_TOKEN` | Cloudflare Tunnel トークン |
-| `NOTICORD_PUBLIC_URL` | 公開 URL(例 `https://noticord.example.com`)。管理画面の Webhook URL 表示に使用 |
+| `TS_AUTHKEY` | 管理画面ノード(`noticord`)用 Tailscale Auth key |
+| `TS_AUTHKEY_WEBHOOK` | Webhook ノード(`noticord-webhook`)用 Tailscale Auth key |
+| `NOTICORD_PUBLIC_URL` | Webhook ノードのベース URL(例 `https://noticord-webhook.<your-tailnet>.ts.net`)。管理画面の Webhook URL 表示に使用 |
 | `NOTICORD_ADMIN_USERNAME` | 管理画面のログインユーザー名(必須) |
 | `NOTICORD_ADMIN_PASSWORD_HASH` | 管理画面パスワードの Argon2id PHC ハッシュ(必須)。単一引用符で囲む |
-| `NOTICORD_ORIGIN` | パスキー用の公開オリジン(例 `https://noticord.tailnet.ts.net`)。未設定または不正ならパスキーは無効 |
+| `NOTICORD_ORIGIN` | パスキー用の管理画面ノードの HTTPS オリジン(例 `https://noticord.<your-tailnet>.ts.net`)。未設定または不正ならパスキーは無効 |
 | `NOTICORD_RP_ID` | 任意。WebAuthn の RP ID。通常は `NOTICORD_ORIGIN` のホスト名から決まる |
 | `NOTICORD_VAPID_SUBJECT` | VAPID 連絡先(`mailto:you@example.com`) |
 | `NOTICORD_LANG` | UI 言語。`en` または `ja`(未設定・未知の値は `en`)。admin コンテナにも渡される |
@@ -109,6 +127,23 @@ go run ./cmd/admin hash-password
 3. パスキーを使う場合は `NOTICORD_ORIGIN` も設定する
 4. `docker compose up -d --build` で起動し直す
 
+#### cloudflared 構成からの移行
+
+1. Tailscale の認証キーをもう1つ発行し、`.env` に `TS_AUTHKEY_WEBHOOK` を追加する
+2. `NOTICORD_PUBLIC_URL` を新しい Webhook ノードの URL(`https://noticord-webhook.<your-tailnet>.ts.net`)へ変更する
+3. cloudflared を使わない場合は、`.env` から `TUNNEL_TOKEN` を削除してよい。並立させたい場合は残したまま、手順4の起動に `--profile cloudflared` を付ける
+4. 送信元サービスに設定している Webhook の送信先 URL を新しいホストへ更新し、`docker compose up -d --build` で起動し直す。既存のトークンはそのまま使える
+
+#### cloudflared との並立(任意)
+
+既定の構成では Webhook は tailnet 内からだけ受け付けます。公開 URL からも受けたい場合は、cloudflared を並立できます。`.env` に `TUNNEL_TOKEN` を設定し、Zero Trust ダッシュボードで Public Hostname の Type を「Unix Socket」、URL を `/run/noticord/ingest.sock` に設定したうえで、次のように起動します。
+
+```bash
+docker compose --profile cloudflared up -d --build
+```
+
+cloudflared は profile を付けたときだけ起動します。tailnet 経由と公開 URL 経由のどちらから届いても、同じ ingest UDS で受け付けます。管理画面は公開されません。
+
 #### パスキーの登録
 
 1. 管理画面にユーザー名とパスワードでログインする
@@ -125,7 +160,7 @@ docker compose up -d --build
 ```
 
 - 管理画面: tailnet 上の `https://noticord.<your-tailnet>.ts.net/`(MagicDNS 名は `tailscale status` で確認)
-- Webhook URL: 管理画面の「Webhook URL」で発行 → コピーして各サービスへ
+- Webhook URL: `https://noticord-webhook.<your-tailnet>.ts.net/api/webhooks/<id>/<token>`(管理画面の「Webhook URL」で発行 → コピーして各サービスへ)。送信元の端末も tailnet 内にいる必要があり、外部 SaaS からは Webhook ノードへ送信できない
 
 ## 使い方
 
@@ -147,7 +182,7 @@ docker compose up -d --build
 embed は `title / description / url / color / author / fields[] / image / thumbnail / footer / timestamp` を保持。
 OS 通知はプレーンテキストのため要約し、履歴ビューでフル装飾します(簡易 Markdown: `**太字**` `*斜体*` `__下線__` `~~取消~~` `` `コード` `` `[text](url)`)。
 
-動作確認(tailnet 内 or 公開 URL):
+動作確認(Webhook ノードへ到達できる tailnet 内の端末から):
 
 ```bash
 curl -X POST "$NOTICORD_PUBLIC_URL/api/webhooks/<id>/<token>" \
@@ -155,7 +190,7 @@ curl -X POST "$NOTICORD_PUBLIC_URL/api/webhooks/<id>/<token>" \
   -d '{"username":"test","embeds":[{"title":"hello","description":"**bold** and `code`","color":5814783}]}'
 ```
 
-画像だけの投稿も可能です。`payload_json` と一意な `files[n]` を使います(`n` は 0〜2147483647 の整数)。任意の `attachments` 配列で説明を付けられます。この範囲は保存済み添付に返す snowflake 形式 ID と分離されるため、PATCH で既存画像を残したまま任意の有効な `files[n]` を追加できます。画像は SQLite の履歴へ保存され、ログイン済みの管理画面内だけで表示されます(公開 Webhook 側は画像バイトを配信しません)。
+画像だけの投稿も可能です。`payload_json` と一意な `files[n]` を使います(`n` は 0〜2147483647 の整数)。任意の `attachments` 配列で説明を付けられます。この範囲は保存済み添付に返す snowflake 形式 ID と分離されるため、PATCH で既存画像を残したまま任意の有効な `files[n]` を追加できます。画像は SQLite の履歴へ保存され、ログイン済みの管理画面内だけで表示されます(Webhook 側は画像バイトを配信しません)。
 
 ```bash
 curl -X POST "$WEBHOOK_URL?wait=true" \

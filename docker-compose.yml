@@ -1,5 +1,5 @@
 services:
-  # 1) Tailscale: 管理画面(admin)を tailnet に HTTPS で公開する。
+  # 1) Tailscale(管理画面ノード): 管理画面(admin)を tailnet に HTTPS で公開する。
   #    admin は network_mode で本コンテナのネットワーク名前空間を共有する。
   tailscale:
     image: tailscale/tailscale:latest
@@ -46,19 +46,47 @@ services:
       - NOTICORD_DEBUG=${NOTICORD_DEBUG:-}   # 1 で受信/プッシュ送信の詳細ログ
     volumes:
       - ./data:/data          # SQLite(admin 専有)
-      - ./run:/run/noticord      # ingest.sock を cloudflared と共有する唯一の接点
+      - ./run:/run/noticord      # ingest.sock を Webhook ノード(と任意の cloudflared)と共有する唯一の接点
     restart: unless-stopped
 
-  # 3) cloudflared: Discord 互換 URL を公開し、admin の UDS へ直結する。
+  # 3) Tailscale(Webhook ノード): Discord 互換 Webhook 受信専用。
+  #    管理画面ノードとは別の tailnet ノード(noticord-webhook)として登録し、
+  #    serve 設定で admin の ingest UDS へ直結する。公開インターネットには出さない。
+  tailscale-webhook:
+    image: tailscale/tailscale:latest
+    hostname: noticord-webhook
+    environment:
+      # tailscale イメージは TS_AUTHKEY を読むため、.env の Webhook 用キーを割り当てる。
+      - TS_AUTHKEY=${TS_AUTHKEY_WEBHOOK:?set TS_AUTHKEY_WEBHOOK in .env}
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_SERVE_CONFIG=/config/serve-webhook.json
+      - TS_EXTRA_ARGS=--ssh=false
+    volumes:
+      - tailscale-webhook-state:/var/lib/tailscale
+      - ./tailscale/serve-webhook.json:/config/serve-webhook.json:ro
+      - ./run:/run/noticord
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+    depends_on:
+      - admin
+    restart: unless-stopped
+
+  # 4) cloudflared(任意): 公開 URL からも Webhook を受けたい場合の並立用。
+  #    既定では起動しない。docker compose --profile cloudflared up -d で有効化する。
   #    Zero Trust ダッシュボードで Public Hostname の Type を「Unix Socket」、
-  #    URL を /run/noticord/ingest.sock に設定すること(下記 README 参照)。
+  #    URL を /run/noticord/ingest.sock に設定すること(README 参照)。
   #    ブリッジ網への接続は持たず、唯一の内部接点は共有ソケットだけ。
   cloudflared:
     image: cloudflare/cloudflared:latest
+    profiles:
+      - cloudflared
     command: tunnel --no-autoupdate run
     user: "65532:65532"          # admin と同一 uid にして 0660 ソケットへ connect 可能に
     environment:
-      - TUNNEL_TOKEN=${TUNNEL_TOKEN:?set TUNNEL_TOKEN in .env}
+      # profile を有効化したときだけ必要。未設定でも既定構成は起動できるよう :? にしない。
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:-}
     volumes:
       - ./run:/run/noticord:rw
     depends_on:
@@ -67,3 +95,4 @@ services:
 
 volumes:
   tailscale-state:
+  tailscale-webhook-state:
