@@ -200,6 +200,61 @@ func TestSettingsModalMarkup(t *testing.T) {
 	}
 }
 
+// TestSettingsModalFixedSize は、設定モーダルの外形が固定で、タブの中身だけが
+// スクロールすることを確認する。あわせて、接続情報タブの分かりにくい文言が
+// 残っていないことも確認する。
+func TestSettingsModalFixedSize(t *testing.T) {
+	static, err := fs.Sub(web.FS, "static")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := (&server{cfg: config.Admin{}}).routes(http.FileServer(http.FS(static)))
+
+	get := func(path string) string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: got %d, want 200", path, rec.Code)
+		}
+		return rec.Body.String()
+	}
+	index := get("/")
+	app := get("/app.js")
+
+	if !strings.Contains(index, `class="modal modal-settings"`) {
+		t.Error("settings modal does not use the fixed-size modal class")
+	}
+	for _, want := range []string{
+		".modal-settings {",
+		"height: min(680px, calc(100vh - 32px));",
+		".modal-settings .tab-panel {",
+		"overflow-y: auto;",
+	} {
+		if !strings.Contains(index, want) {
+			t.Errorf("fixed-size modal CSS missing %q", want)
+		}
+	}
+
+	// 接続情報タブの分かりにくい文は HTML にも JS の辞書にも残さない。
+	for _, gone := range []string{
+		"各 Bot の ID は application ID と bot user ID に共通です。",
+		"Each bot ID is used as both its application ID and bot user ID.",
+	} {
+		if strings.Contains(index, gone) || strings.Contains(app, gone) {
+			t.Errorf("confusing copy still present: %s", gone)
+		}
+	}
+	for _, want := range []string{
+		"Bot ID は Bot 1 つにつき 1 つです。接続に使うのは Bot トークンとチャンネル ID です。",
+		"Each bot has one bot ID. To connect, use the bot token and the channel ID.",
+	} {
+		if !strings.Contains(index, want) && !strings.Contains(app, want) {
+			t.Errorf("plain copy missing: %s", want)
+		}
+	}
+}
+
 // TestMediaProxyRequiresValidSignature は、メディアプロキシが署名のない、
 // または改竄された URL を取得しないことを検証する。
 // 契約: GET /api/media?url=<encoded>&sig=<署名>
