@@ -168,7 +168,7 @@ docker compose up -d --build
 2. サイドバー下部の **通知設定** を開き、**「通知を有効化」**を押して通知を許可する。複数デバイスで有効化すれば全部に届きます。同じパネルからテスト通知の送信や、通知音のオン/オフ切り替えができます。
 3. 「URL を発行」で Discord 互換 URL を作成し、送信元サービスの Discord Webhook 先に貼り付ける。
 4. 届いた通知は OS 通知と履歴に表示されます。embed(title / description / fields / image / footer / 色 / 簡易 Markdown)を整形表示します。
-5. パスキーの管理、ログイン中のユーザー名の確認、ログアウトはサイドバー下部から行えます。
+5. パスキー・連携済み端末・Bot トークンの管理、ログイン中のユーザー名の確認、ログアウトはサイドバー下部から行えます。
 
 ### Discord 互換について
 
@@ -211,6 +211,29 @@ curl -X POST "$WEBHOOK_URL/misskey" \
   -H 'Content-Type: application/json' \
   -d '{"server":"https://misskey.example","type":"mention","createdAt":1700000000000,"body":{"note":{"id":"abc","text":"@you hi","createdAt":"2023-11-14T22:13:20.000Z","user":{"username":"alice","name":"Alice"}}}}'
 ```
+
+### アプリ連携(アプリ認証とデバイストークン)
+
+アプリ(カスタムスキーム `noticord://auth` に戻れるクライアント)は、ブラウザでログインして
+デバイストークンを受け取れます。
+
+1. アプリは `GET /app-auth?redirect_uri=noticord://auth&state=<文字列>` を開く。未ログインなら
+   ログイン画面(パスワード / パスキー)へ誘導され、ログイン後にこの流れへ戻る。
+2. ログイン済みなら `noticord://auth?code=<コード>&state=<元の state>` へ 302 で戻る。
+   `redirect_uri` は `noticord://auth` のみ許可します。コードは1回限り・有効期限5分で、
+   DB にはハッシュだけを保存します。
+3. アプリは `POST /api/app-auth/exchange` へ `{"code":"...","device_name":"..."}` を送り、
+   `{"token":"...","device_id":"..."}` を受け取る。`device_name` は任意で、端末一覧の表示に使います。
+   トークンはこの応答で一度だけ返り、DB にはハッシュだけを保存します。期限切れ・使用済み・不正な
+   コードは `400` と `{"error":"invalid_code"}` を返します。
+
+以降は `Authorization: Bearer <デバイストークン>` で管理 API(`/api/...`、SSE の `/api/events` を含む)を
+セッションと同じ権限で呼べます。Bearer 認証は Cookie を使わないため CSRF 検査(Origin / Sec-Fetch-Site)の
+対象外です。Bot API の `Bot <token>`(`/api/v10`)とは別物で、混用できません。
+
+連携済みの端末はセキュリティ画面で一覧(端末名・発行日時・最終利用日時)と失効ができます。
+失効したトークンは即座に使えなくなります。最終利用日時は認証のたびに更新しますが、
+書き込みを抑えるため1時間以上空いたときだけ更新します。
 
 ### メッセージの編集・削除(Discord 互換)
 

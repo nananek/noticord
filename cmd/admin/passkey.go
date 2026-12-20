@@ -212,7 +212,7 @@ func (s *server) passkeyRegisterOptions(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	ac, ok := authFromRequest(r)
-	if !ok || ac.session == nil {
+	if !ok || (ac.session == nil && ac.device == nil) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized"})
 		return
 	}
@@ -273,7 +273,7 @@ func (s *server) passkeyRegisterVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ac, ok := authFromRequest(r)
-	if !ok || ac.session == nil {
+	if !ok || (ac.session == nil && ac.device == nil) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized"})
 		return
 	}
