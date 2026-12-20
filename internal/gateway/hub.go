@@ -3,7 +3,6 @@ package gateway
 import (
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -33,6 +32,7 @@ type sessionEvent struct {
 
 type session struct {
 	id         string
+	botID      string
 	seq        int64
 	events     []sessionEvent
 	conn       *conn
@@ -110,20 +110,21 @@ func (h *Hub) ActiveCount() int {
 
 // TokenValid は Bot トークンが現在有効かを返す。
 func (h *Hub) TokenValid(token string) bool {
-	return h.tokenValid(token)
+	return h.botByToken(token) != nil
 }
 
-func (h *Hub) tokenValid(token string) bool {
+// botByToken はトークンから Bot を特定する。ハッシュは DB に保存された値と照合する。
+func (h *Hub) botByToken(token string) *db.Bot {
 	if token == "" {
-		return false
-	}
-	want, err := db.BotTokenHash(h.db)
-	if err != nil || want == "" {
-		return false
+		return nil
 	}
 	sum := sha256.Sum256([]byte(token))
-	got := hex.EncodeToString(sum[:])
-	return subtle.ConstantTimeCompare([]byte(want), []byte(got)) == 1
+	bot, err := db.GetBotByTokenHash(h.db, hex.EncodeToString(sum[:]))
+	if err != nil {
+		log.Printf("gateway bot auth: %v", err)
+		return nil
+	}
+	return bot
 }
 
 func (h *Hub) pruneLocked(now time.Time) {
@@ -176,7 +177,38 @@ func (h *Hub) DispatchToActive(t string, data any) int {
 	return h.Dispatch(t, data)
 }
 
-// DisconnectAll は接続中の Gateway を閉じ、セッションも破棄する(トークン再発行・失効時)。
+// DispatchToBot は指定した Bot のセッションへだけイベントを配送する。
+// 認証済み接続へ送れた数を返す。
+func (h *Hub) DispatchToBot(t, botID string, data any) int {
+	if botID == "" {
+		return 0
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		log.Printf("gateway dispatch %s marshal: %v", t, err)
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.pruneLocked(time.Now())
+	delivered := 0
+	for _, s := range h.sessions {
+		if s.botID != botID {
+			continue
+		}
+		h.appendEventLocked(s, t, raw)
+		if s.conn != nil {
+			if err := s.conn.writeDispatch(s.seq, t, raw); err != nil {
+				log.Printf("gateway dispatch write: %v", err)
+			} else {
+				delivered++
+			}
+		}
+	}
+	return delivered
+}
+
+// DisconnectAll は接続中の Gateway を閉じ、セッションも破棄する。
 func (h *Hub) DisconnectAll() {
 	h.mu.Lock()
 	list := make([]*conn, 0, len(h.conns))
@@ -185,6 +217,33 @@ func (h *Hub) DisconnectAll() {
 	}
 	h.sessions = make(map[string]*session)
 	h.mu.Unlock()
+	closeConnections(list)
+}
+
+// DisconnectBot は指定した Bot の Gateway 接続を閉じ、そのセッションを破棄する
+// (トークン再発行・削除時)。他の Bot の接続は維持する。
+func (h *Hub) DisconnectBot(botID string) {
+	if botID == "" {
+		return
+	}
+	h.mu.Lock()
+	list := make([]*conn, 0)
+	for id, s := range h.sessions {
+		if s.botID != botID {
+			continue
+		}
+		if c := s.conn; c != nil {
+			list = append(list, c)
+			delete(h.conns, c)
+			c.session = nil
+		}
+		delete(h.sessions, id)
+	}
+	h.mu.Unlock()
+	closeConnections(list)
+}
+
+func closeConnections(list []*conn) {
 	for _, c := range list {
 		c.writeMu.Lock()
 		_ = c.ws.WriteControl(websocket.CloseMessage,
@@ -305,7 +364,8 @@ func (h *Hub) identify(c *conn, rawD json.RawMessage, r *http.Request) bool {
 	if err := json.Unmarshal(rawD, &d); err != nil {
 		return false
 	}
-	if !h.tokenValid(d.Token) {
+	bot := h.botByToken(d.Token)
+	if bot == nil {
 		return false
 	}
 	if c.session != nil {
@@ -316,20 +376,25 @@ func (h *Hub) identify(c *conn, rawD json.RawMessage, r *http.Request) bool {
 		log.Printf("gateway identity: %v", err)
 		return false
 	}
-	sess := &session{id: newSessionID(), lastActive: time.Now()}
-	guild, err := h.objects.Guild(true)
+	objs, err := NewObjectsForBot(h.db, h.objects.BaseURL, bot)
+	if err != nil {
+		log.Printf("gateway objects: %v", err)
+		return false
+	}
+	sess := &session{id: newSessionID(), botID: bot.ID, lastActive: time.Now()}
+	guild, err := objs.Guild(true)
 	if err != nil {
 		log.Printf("gateway guild: %v", err)
 		return false
 	}
 	ready := map[string]any{
 		"v":                  10,
-		"user":               h.objects.BotUser(),
+		"user":               objs.BotUser(),
 		"guilds":             []any{map[string]any{"id": id.GuildID, "unavailable": true}},
 		"session_id":         sess.id,
 		"resume_gateway_url": h.gatewayURL(r),
 		"shard":              []int{0, 1},
-		"application":        map[string]any{"id": id.ApplicationID, "flags": 0},
+		"application":        map[string]any{"id": bot.ID, "flags": 0},
 	}
 	readyRaw, err := json.Marshal(ready)
 	if err != nil {
@@ -370,7 +435,8 @@ func (h *Hub) resume(c *conn, rawD json.RawMessage, _ *http.Request) bool {
 		_ = c.writeOp(9, false)
 		return false
 	}
-	if !h.tokenValid(d.Token) {
+	bot := h.botByToken(d.Token)
+	if bot == nil {
 		return false
 	}
 	seq := int64(0)
@@ -381,7 +447,7 @@ func (h *Hub) resume(c *conn, rawD json.RawMessage, _ *http.Request) bool {
 	h.mu.Lock()
 	h.pruneLocked(time.Now())
 	sess := h.sessions[d.SessionID]
-	if sess == nil || seq < 0 || seq > sess.seq {
+	if sess == nil || sess.botID != bot.ID || seq < 0 || seq > sess.seq {
 		h.mu.Unlock()
 		_ = c.writeOp(9, false)
 		return false

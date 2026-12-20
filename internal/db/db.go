@@ -150,6 +150,18 @@ CREATE TABLE IF NOT EXISTS device_tokens (
   last_used_at INTEGER NOT NULL DEFAULT 0
 );
 
+-- Discord 互換 Bot。ID は snowflake で、application ID / bot user ID と同じ値を使う。
+-- トークンの平文は保存せず SHA-256 ハッシュだけを持つ。
+CREATE TABLE IF NOT EXISTS bots (
+  id              TEXT PRIMARY KEY,
+  name            TEXT NOT NULL,
+  token_hash      TEXT NOT NULL DEFAULT '',
+  token_issued_at INTEGER NOT NULL DEFAULT 0,
+  is_default      INTEGER NOT NULL DEFAULT 0,
+  created_at      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bots_token ON bots(token_hash);
+
 -- Bot の interaction。応答に使う token は平文を保存せず SHA-256 ハッシュだけを持つ。
 CREATE TABLE IF NOT EXISTS bot_interactions (
   id                  TEXT PRIMARY KEY,
@@ -190,6 +202,10 @@ func Open(path string) (*sql.DB, error) {
 		return nil, err
 	}
 	if _, err := EnsureBotIdentity(d); err != nil {
+		d.Close()
+		return nil, err
+	}
+	if _, err := EnsureDefaultBot(d); err != nil {
 		d.Close()
 		return nil, err
 	}

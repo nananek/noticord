@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -58,18 +59,27 @@ func (s *server) botInfo(r *http.Request) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	hash, err := db.BotTokenHash(s.db)
+	bot, err := db.GetDefaultBot(s.db)
 	if err != nil {
 		return nil, err
 	}
-	issued, err := db.BotTokenIssuedAt(s.db)
-	if err != nil {
-		return nil, err
+	appID := id.ApplicationID
+	name := "noticord"
+	hash := ""
+	var issued int64
+	if bot != nil {
+		appID = bot.ID
+		if bot.Name != "" {
+			name = bot.Name
+		}
+		hash = bot.TokenHash
+		issued = bot.TokenIssuedAt
 	}
 	return map[string]any{
 		"base_url":        s.baseURL(r),
-		"application_id":  id.ApplicationID,
-		"bot_user_id":     id.BotUserID,
+		"application_id":  appID,
+		"bot_user_id":     appID,
+		"bot_name":        name,
 		"guild_id":        id.GuildID,
 		"gateway_url":     s.websocketURL(r),
 		"has_token":       hash != "",
@@ -93,8 +103,10 @@ func (s *server) issueBotToken(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	if h := s.botHub(); h != nil {
-		h.DisconnectAll()
+	if bot, _ := db.GetDefaultBot(s.db); bot != nil {
+		if h := s.botHub(); h != nil {
+			h.DisconnectBot(bot.ID)
+		}
 	}
 	info, err := s.botInfo(r)
 	if err != nil {
@@ -107,12 +119,163 @@ func (s *server) issueBotToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) revokeBotToken(w http.ResponseWriter, r *http.Request) {
+	bot, _ := db.GetDefaultBot(s.db)
 	if err := db.ClearBotToken(s.db); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
+	if h := s.botHub(); h != nil && bot != nil {
+		h.DisconnectBot(bot.ID)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// ---- 管理 API: 複数 Bot ----
+
+const maxBotNameLen = 100
+
+func botView(b *db.Bot) map[string]any {
+	return map[string]any{
+		"id":              b.ID,
+		"name":            b.Name,
+		"is_default":      b.IsDefault,
+		"has_token":       b.TokenHash != "",
+		"token_issued_at": b.TokenIssuedAt,
+		"created_at":      b.CreatedAt,
+	}
+}
+
+func validateBotName(name string) (string, string) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", "name_required"
+	}
+	if utf8.RuneCountInString(name) > maxBotNameLen {
+		return "", "name_too_long"
+	}
+	return name, ""
+}
+
+func (s *server) listBots(w http.ResponseWriter, r *http.Request) {
+	bots, err := db.ListBots(s.db)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	out := make([]map[string]any, 0, len(bots))
+	for i := range bots {
+		out = append(out, botView(&bots[i]))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) createBot(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := decodeJSON(w, r, &body, maxSmallBody); err != nil {
+		return
+	}
+	name, code := validateBotName(body.Name)
+	if code != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": code})
+		return
+	}
+	now := s.now().Unix()
+	token := randToken()
+	bot, err := db.CreateBot(s.db, name, hashToken(token), now, now)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	view := botView(bot)
+	// 平文トークンは作成時のこの応答にだけ含める。
+	view["token"] = token
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (s *server) renameBot(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	bot, err := db.GetBot(s.db, id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if bot == nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "bot_not_found"})
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := decodeJSON(w, r, &body, maxSmallBody); err != nil {
+		return
+	}
+	name, code := validateBotName(body.Name)
+	if code != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": code})
+		return
+	}
+	if err := db.RenameBot(s.db, id, name); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	bot, err = db.GetBot(s.db, id)
+	if err != nil || bot == nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "bot_reload_failed"})
+		return
+	}
+	writeJSON(w, http.StatusOK, botView(bot))
+}
+
+func (s *server) issueBotTokenFor(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	bot, err := db.GetBot(s.db, id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if bot == nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "bot_not_found"})
+		return
+	}
+	token := randToken()
+	now := s.now().Unix()
+	if err := db.SetBotTokenHashByID(s.db, id, hashToken(token), now); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
 	if h := s.botHub(); h != nil {
-		h.DisconnectAll()
+		h.DisconnectBot(id)
+	}
+	bot, err = db.GetBot(s.db, id)
+	if err != nil || bot == nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "bot_reload_failed"})
+		return
+	}
+	view := botView(bot)
+	// 平文トークンは再発行時のこの応答にだけ含める。
+	view["token"] = token
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (s *server) deleteBot(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	bot, err := db.GetBot(s.db, id)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if bot == nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "bot_not_found"})
+		return
+	}
+	if err := db.DeleteBot(s.db, id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if h := s.botHub(); h != nil {
+		h.DisconnectBot(id)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -127,17 +290,27 @@ func botAuthToken(r *http.Request) string {
 	return strings.TrimSpace(h[4:])
 }
 
-func (s *server) botAuthorized(r *http.Request) bool {
-	token := botAuthToken(r)
+type botCtxKey struct{}
+
+func (s *server) botByToken(token string) *db.Bot {
 	if token == "" {
-		return false
+		return nil
 	}
-	want, err := db.BotTokenHash(s.db)
-	if err != nil || want == "" {
-		return false
+	bot, err := db.GetBotByTokenHash(s.db, hashToken(token))
+	if err != nil {
+		log.Printf("bot auth: %v", err)
+		return nil
 	}
-	got := hashToken(token)
-	return subtle.ConstantTimeCompare([]byte(want), []byte(got)) == 1
+	return bot
+}
+
+func botFromContext(r *http.Request) *db.Bot {
+	b, _ := r.Context().Value(botCtxKey{}).(*db.Bot)
+	return b
+}
+
+func (s *server) botAuthorized(r *http.Request) bool {
+	return s.botByToken(botAuthToken(r)) != nil
 }
 
 func requiresBotAuth(rest string) bool {
@@ -195,9 +368,13 @@ func (s *server) botAPIHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		setBotRateLimitHeaders(w)
 		rest := strings.TrimPrefix(r.URL.Path, botPrefix)
-		if requiresBotAuth(rest) && !s.botAuthorized(r) {
-			writeDiscordError(w, http.StatusUnauthorized, 0, "401: Unauthorized")
-			return
+		if requiresBotAuth(rest) {
+			bot := s.botByToken(botAuthToken(r))
+			if bot == nil {
+				writeDiscordError(w, http.StatusUnauthorized, 0, "401: Unauthorized")
+				return
+			}
+			r = r.WithContext(context.WithValue(r.Context(), botCtxKey{}, bot))
 		}
 		parts := strings.Split(strings.Trim(rest, "/"), "/")
 		switch {
@@ -305,7 +482,40 @@ func (s *server) botAPIHandler() http.Handler {
 }
 
 func (s *server) objects(r *http.Request) (*gateway.Objects, error) {
+	if bot := botFromContext(r); bot != nil {
+		return gateway.NewObjectsForBot(s.db, s.baseURL(r), bot)
+	}
 	return gateway.NewObjects(s.db, s.baseURL(r))
+}
+
+func (s *server) objectsForBot(r *http.Request, bot *db.Bot) (*gateway.Objects, error) {
+	if bot != nil {
+		return gateway.NewObjectsForBot(s.db, s.baseURL(r), bot)
+	}
+	return gateway.NewObjects(s.db, s.baseURL(r))
+}
+
+// defaultBot は既定の Bot を返す。削除済みでも従来の固定 ID を使う。
+func (s *server) defaultBot() *db.Bot {
+	if b, err := db.GetDefaultBot(s.db); err == nil && b != nil {
+		return b
+	}
+	ids, err := db.LoadBotIdentity(s.db)
+	if err != nil {
+		return nil
+	}
+	return &db.Bot{ID: ids.ApplicationID, Name: "noticord"}
+}
+
+// botByID は ID から Bot を引く。削除済みの過去メッセージ等には固定名で補う。
+func (s *server) botByID(id string) *db.Bot {
+	if id != "" {
+		if b, err := db.GetBot(s.db, id); err == nil && b != nil {
+			return b
+		}
+		return &db.Bot{ID: id, Name: "noticord"}
+	}
+	return s.defaultBot()
 }
 
 func (s *server) apiGateway(w http.ResponseWriter, r *http.Request) {
@@ -618,10 +828,16 @@ func messageHasCustomID(raw, customID string) bool {
 
 // ---- メッセージ共通処理 ----
 
-func (s *server) createBotMessage(channelID, content, embeds, components, raw string) (*db.Message, error) {
-	id, err := db.LoadBotIdentity(s.db)
-	if err != nil {
-		return nil, err
+func (s *server) createBotMessage(bot *db.Bot, channelID, content, embeds, components, raw string) (*db.Message, error) {
+	if bot == nil {
+		bot = s.defaultBot()
+	}
+	if bot == nil {
+		return nil, errors.New("bot identity unavailable")
+	}
+	name := bot.Name
+	if name == "" {
+		name = "noticord"
 	}
 	if embeds == "" {
 		embeds = "[]"
@@ -632,8 +848,8 @@ func (s *server) createBotMessage(channelID, content, embeds, components, raw st
 	m := db.Message{
 		Snowflake:  snowflake.Next(),
 		ChannelID:  channelID,
-		Username:   "noticord",
-		AuthorID:   id.BotUserID,
+		Username:   name,
+		AuthorID:   bot.ID,
 		Content:    content,
 		Embeds:     embeds,
 		Components: components,
@@ -731,7 +947,7 @@ func (s *server) apiCreateMessage(w http.ResponseWriter, r *http.Request, channe
 		writeDiscordError(w, http.StatusBadRequest, 50006, "Cannot send an empty message")
 		return
 	}
-	m, err := s.createBotMessage(channelID, content, embeds, components, string(body))
+	m, err := s.createBotMessage(botFromContext(r), channelID, content, embeds, components, string(body))
 	if err != nil {
 		log.Printf("bot create message: %v", err)
 		writeDiscordError(w, http.StatusInternalServerError, 0, "Internal Server Error")
@@ -933,7 +1149,7 @@ func (s *server) apiInteractionCallback(w http.ResponseWriter, r *http.Request, 
 			writeDiscordError(w, http.StatusBadRequest, 50006, "Cannot send an empty message")
 			return
 		}
-		m, err := s.createBotMessage(i.ChannelID, content, embeds, components, string(cb.Data))
+		m, err := s.createBotMessage(s.botByID(i.ApplicationID), i.ChannelID, content, embeds, components, string(cb.Data))
 		if err != nil {
 			writeDiscordError(w, http.StatusInternalServerError, 0, "Internal Server Error")
 			return
@@ -1020,7 +1236,7 @@ func (s *server) apiFollowup(w http.ResponseWriter, r *http.Request, appID, toke
 		writeDiscordError(w, http.StatusBadRequest, 50006, "Cannot send an empty message")
 		return
 	}
-	m, err := s.createBotMessage(i.ChannelID, content, embeds, components, string(body))
+	m, err := s.createBotMessage(s.botByID(i.ApplicationID), i.ChannelID, content, embeds, components, string(body))
 	if err != nil {
 		writeDiscordError(w, http.StatusInternalServerError, 0, "Internal Server Error")
 		return
@@ -1106,7 +1322,7 @@ func (s *server) apiEditOriginal(w http.ResponseWriter, r *http.Request, appID, 
 			writeDiscordValidation(w, "Invalid Form Body", nil)
 			return
 		}
-		m, err = s.createBotMessage(i.ChannelID, content, embeds, components, string(body))
+		m, err = s.createBotMessage(s.botByID(i.ApplicationID), i.ChannelID, content, embeds, components, string(body))
 		if err != nil {
 			writeDiscordError(w, http.StatusInternalServerError, 0, "Internal Server Error")
 			return
@@ -1211,6 +1427,12 @@ func (s *server) interactMessage(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
+	// INTERACTION_CREATE はそのメッセージを投稿した Bot にだけ届ける。
+	// Webhook 等 Bot 以外が投稿したメッセージは従来どおり既定の Bot へ送る。
+	targetBotID := ids.ApplicationID
+	if m.AuthorID != "" {
+		targetBotID = m.AuthorID
+	}
 	now := s.now()
 	interactionID := snowflake.Next()
 	token := randToken()
@@ -1221,7 +1443,7 @@ func (s *server) interactMessage(w http.ResponseWriter, r *http.Request) {
 	rec := db.Interaction{
 		ID:            interactionID,
 		TokenHash:     hashToken(token),
-		ApplicationID: ids.ApplicationID,
+		ApplicationID: targetBotID,
 		GuildID:       guildID,
 		ChannelID:     m.ChannelID,
 		MessageID:     m.ID,
@@ -1236,14 +1458,14 @@ func (s *server) interactMessage(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	objs, err := s.objects(r)
+	objs, err := s.objectsForBot(r, s.botByID(targetBotID))
 	if err != nil {
 		_ = db.DeleteInteraction(s.db, interactionID)
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
 	payload := objs.InteractionPayload(rec, token, m)
-	if hub.DispatchToActive("INTERACTION_CREATE", payload) == 0 {
+	if hub.DispatchToBot("INTERACTION_CREATE", targetBotID, payload) == 0 {
 		_ = db.DeleteInteraction(s.db, interactionID)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "bot_not_connected"})
 		return

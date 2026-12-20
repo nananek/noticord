@@ -156,6 +156,50 @@ func TestAdminCSPRestrictsImageSources(t *testing.T) {
 	}
 }
 
+// TestSettingsModalMarkup は設定モーダルのタブ構成と、左下の単一入口への整理を確認する。
+func TestSettingsModalMarkup(t *testing.T) {
+	static, err := fs.Sub(web.FS, "static")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := (&server{cfg: config.Admin{}}).routes(http.FileServer(http.FS(static)))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PWA index: got %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, want := range []string{
+		`id="appSettingsBtn"`,
+		`id="appSettingsModal"`,
+		`data-settings-tab="security"`,
+		`data-settings-tab="bots"`,
+		`data-settings-tab="devices"`,
+		`data-settings-tab="notifications"`,
+		`data-settings-tab="connection"`,
+		`id="settingsPanel-security"`,
+		`id="settingsPanel-bots"`,
+		`id="settingsPanel-devices"`,
+		`id="settingsPanel-notifications"`,
+		`id="settingsPanel-connection"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("settings modal markup missing %s", want)
+		}
+	}
+	for _, gone := range []string{
+		`id="currentUsername"`,
+		`id="securityBtn"`,
+		`id="notifSettingsBtn"`,
+		`id="securityModal"`,
+		`id="notifSheet"`,
+	} {
+		if strings.Contains(body, gone) {
+			t.Errorf("old sidebar/security markup still present: %s", gone)
+		}
+	}
+}
+
 // TestMediaProxyRequiresValidSignature は、メディアプロキシが署名のない、
 // または改竄された URL を取得しないことを検証する。
 // 契約: GET /api/media?url=<encoded>&sig=<署名>

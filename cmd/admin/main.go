@@ -206,6 +206,11 @@ func (s *server) routes(static http.Handler) http.Handler {
 	mux.Handle("GET /api/bot", s.protect(s.getBotInfo))
 	mux.Handle("POST /api/bot/token", s.protect(s.issueBotToken))
 	mux.Handle("DELETE /api/bot/token", s.protect(s.revokeBotToken))
+	mux.Handle("GET /api/bots", s.protect(s.listBots))
+	mux.Handle("POST /api/bots", s.protect(s.createBot))
+	mux.Handle("PATCH /api/bots/{id}", s.protect(s.renameBot))
+	mux.Handle("POST /api/bots/{id}/token", s.protect(s.issueBotTokenFor))
+	mux.Handle("DELETE /api/bots/{id}", s.protect(s.deleteBot))
 	mux.Handle("POST /api/messages/{id}/interact", s.protect(s.interactMessage))
 
 	// PWA 静的ファイル

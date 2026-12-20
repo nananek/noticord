@@ -134,45 +134,214 @@ func createBotDMChannel(d *sql.DB) (Channel, error) {
 	return EnsureBotDMChannel(d)
 }
 
-// ---- Bot トークン ----
+// ---- Bots ----
+
+// Bot は Discord 互換 API の Bot 1 つ。ID は snowflake で、
+// application ID と bot user ID の両方に同じ値を使う。
+type Bot struct {
+	ID            string
+	Name          string
+	TokenHash     string
+	TokenIssuedAt int64
+	IsDefault     bool
+	CreatedAt     int64
+}
+
+const botCols = "id,name,token_hash,token_issued_at,is_default,created_at"
+
+func scanBot(s interface{ Scan(...any) error }) (*Bot, error) {
+	var b Bot
+	var isDefault int
+	err := s.Scan(&b.ID, &b.Name, &b.TokenHash, &b.TokenIssuedAt, &isDefault, &b.CreatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	b.IsDefault = isDefault != 0
+	return &b, nil
+}
+
+// EnsureDefaultBot は旧バージョンの単一 Bot 設定を「既定の Bot」として一度だけ移行する。
+// 旧 config(bot_token_hash / bot_token_issued_at)のトークンはそのまま使えるよう
+// ハッシュを引き継ぎ、application ID を既定の Bot の ID にする。
+func EnsureDefaultBot(d *sql.DB) (*Bot, error) {
+	if v, err := GetConfig(d, "bot_default_initialized"); err != nil {
+		return nil, err
+	} else if v == "1" {
+		return GetDefaultBot(d)
+	}
+	id, err := LoadBotIdentity(d)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := d.Begin()
+	if err != nil {
+		return nil, err
+	}
+	rollback := func(err error) (*Bot, error) {
+		_ = tx.Rollback()
+		return nil, err
+	}
+	legacyHash, legacyIssued, err := legacyBotToken(tx)
+	if err != nil {
+		return rollback(err)
+	}
+	existing, err := scanBot(tx.QueryRow("SELECT " + botCols + " FROM bots WHERE is_default=1 LIMIT 1"))
+	if err != nil {
+		return rollback(err)
+	}
+	if existing == nil {
+		if _, err := tx.Exec(
+			"INSERT INTO bots(id,name,token_hash,token_issued_at,is_default,created_at) VALUES(?,?,?,?,1,?)",
+			id.ApplicationID, "noticord", legacyHash, legacyIssued, time.Now().Unix()); err != nil {
+			return rollback(err)
+		}
+	} else if existing.TokenHash == "" && legacyHash != "" {
+		if _, err := tx.Exec(
+			"UPDATE bots SET token_hash=?, token_issued_at=? WHERE id=?",
+			legacyHash, legacyIssued, existing.ID); err != nil {
+			return rollback(err)
+		}
+	}
+	if _, err := tx.Exec("DELETE FROM config WHERE key IN ('bot_token_hash','bot_token_issued_at')"); err != nil {
+		return rollback(err)
+	}
+	if _, err := tx.Exec("INSERT INTO config(key,value) VALUES('bot_default_initialized','1') ON CONFLICT(key) DO UPDATE SET value=excluded.value"); err != nil {
+		return rollback(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return GetDefaultBot(d)
+}
+
+func legacyBotToken(tx *sql.Tx) (string, int64, error) {
+	var hash string
+	if err := tx.QueryRow("SELECT value FROM config WHERE key='bot_token_hash'").Scan(&hash); err != nil && err != sql.ErrNoRows {
+		return "", 0, err
+	}
+	var raw string
+	if err := tx.QueryRow("SELECT value FROM config WHERE key='bot_token_issued_at'").Scan(&raw); err != nil && err != sql.ErrNoRows {
+		return "", 0, err
+	}
+	var issued int64
+	if raw != "" {
+		if n, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			issued = n
+		}
+	}
+	return hash, issued, nil
+}
+
+func GetDefaultBot(d *sql.DB) (*Bot, error) {
+	return scanBot(d.QueryRow("SELECT " + botCols + " FROM bots WHERE is_default=1 LIMIT 1"))
+}
+
+func GetBot(d *sql.DB, id string) (*Bot, error) {
+	if id == "" {
+		return nil, nil
+	}
+	return scanBot(d.QueryRow("SELECT "+botCols+" FROM bots WHERE id=?", id))
+}
+
+// GetBotByTokenHash はトークンのハッシュから Bot を引く。空ハッシュでは何も返さない。
+func GetBotByTokenHash(d *sql.DB, tokenHash string) (*Bot, error) {
+	if tokenHash == "" {
+		return nil, nil
+	}
+	return scanBot(d.QueryRow("SELECT "+botCols+" FROM bots WHERE token_hash=? AND token_hash<>'' LIMIT 1", tokenHash))
+}
+
+func ListBots(d *sql.DB) ([]Bot, error) {
+	rows, err := d.Query("SELECT " + botCols + " FROM bots ORDER BY is_default DESC, created_at ASC, id ASC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]Bot, 0)
+	for rows.Next() {
+		b, err := scanBot(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *b)
+	}
+	return out, rows.Err()
+}
+
+func CreateBot(d *sql.DB, name, tokenHash string, issuedAt, createdAt int64) (*Bot, error) {
+	id := snowflake.Next()
+	if _, err := d.Exec(
+		"INSERT INTO bots(id,name,token_hash,token_issued_at,is_default,created_at) VALUES(?,?,?,?,0,?)",
+		id, name, tokenHash, issuedAt, createdAt); err != nil {
+		return nil, err
+	}
+	return GetBot(d, id)
+}
+
+func RenameBot(d *sql.DB, id, name string) error {
+	_, err := d.Exec("UPDATE bots SET name=? WHERE id=?", name, id)
+	return err
+}
+
+func SetBotTokenHashByID(d *sql.DB, id, hash string, issuedAt int64) error {
+	_, err := d.Exec("UPDATE bots SET token_hash=?, token_issued_at=? WHERE id=?", hash, issuedAt, id)
+	return err
+}
+
+func DeleteBot(d *sql.DB, id string) error {
+	_, err := d.Exec("DELETE FROM bots WHERE id=?", id)
+	return err
+}
+
+// ---- 既定の Bot のトークン(旧 API 互換の入口) ----
 
 func SetBotTokenHash(d *sql.DB, hash string, issuedAt int64) error {
+	id, err := LoadBotIdentity(d)
+	if err != nil {
+		return err
+	}
 	tx, err := d.Begin()
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec("INSERT INTO config(key,value) VALUES('bot_token_hash',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", hash); err != nil {
+	res, err := tx.Exec("UPDATE bots SET token_hash=?, token_issued_at=? WHERE is_default=1", hash, issuedAt)
+	if err != nil {
 		tx.Rollback()
 		return err
 	}
-	if _, err := tx.Exec("INSERT INTO config(key,value) VALUES('bot_token_issued_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", strconv.FormatInt(issuedAt, 10)); err != nil {
-		tx.Rollback()
-		return err
+	if n, _ := res.RowsAffected(); n == 0 {
+		if _, err := tx.Exec(
+			"INSERT INTO bots(id,name,token_hash,token_issued_at,is_default,created_at) VALUES(?,?,?,?,1,?)",
+			id.ApplicationID, "noticord", hash, issuedAt, time.Now().Unix()); err != nil {
+			tx.Rollback()
+			return err
+		}
 	}
 	return tx.Commit()
 }
 
 func ClearBotToken(d *sql.DB) error {
-	if _, err := d.Exec("DELETE FROM config WHERE key IN ('bot_token_hash','bot_token_issued_at')"); err != nil {
-		return err
-	}
-	return nil
+	_, err := d.Exec("UPDATE bots SET token_hash='', token_issued_at=0 WHERE is_default=1")
+	return err
 }
 
 func BotTokenHash(d *sql.DB) (string, error) {
-	return GetConfig(d, "bot_token_hash")
+	b, err := GetDefaultBot(d)
+	if err != nil || b == nil {
+		return "", err
+	}
+	return b.TokenHash, nil
 }
 
 func BotTokenIssuedAt(d *sql.DB) (int64, error) {
-	v, err := GetConfig(d, "bot_token_issued_at")
-	if err != nil || v == "" {
+	b, err := GetDefaultBot(d)
+	if err != nil || b == nil {
 		return 0, err
 	}
-	n, err := strconv.ParseInt(v, 10, 64)
-	if err != nil {
-		return 0, nil
-	}
-	return n, nil
+	return b.TokenIssuedAt, nil
 }
 
 // ---- Interactions ----
