@@ -7,6 +7,19 @@ notifications to a **PWA via Web Push**. Just paste a noticord URL into the "Dis
 service (Grafana / Uptime Kuma / GitHub / Alertmanager, etc.) and OS notifications land on your phone/PC.
 Embeds are rendered Discord-style in the history view.
 
+## Android client (F-Droid)
+
+The Android app is distributed from a self-hosted F-Droid repository.
+
+```
+https://nananek.github.io/noticord/fdroid/repo
+```
+
+![F-Droid repository registration QR](docs/fdroid-repo-qr.png)
+
+In the F-Droid "Repositories" screen, scan the QR code or add the URL above.
+See [`fdroid/README.md`](fdroid/README.md) for detailed steps.
+
 ## Architecture (2 Tailscale nodes / 3 services)
 
 ```
