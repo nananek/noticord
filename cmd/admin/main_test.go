@@ -34,7 +34,8 @@ func TestAttachmentAPIIsAuthenticatedAndNotOnIngestMux(t *testing.T) {
 		t.Fatalf("add attachment: %v, %v", attachments, err)
 	}
 
-	s := &server{db: d, cfg: config.Admin{Password: "secret"}, sessions: map[string]bool{"session": true}}
+	d2 := d
+	s := &server{db: d2, cfg: config.Admin{}}
 	adminMux := http.NewServeMux()
 	adminMux.Handle("GET /api/attachments/{id}", s.protect(s.getAttachment))
 	path := "/api/attachments/" + strconv.FormatInt(attachments[0].ID, 10)
@@ -45,8 +46,8 @@ func TestAttachmentAPIIsAuthenticatedAndNotOnIngestMux(t *testing.T) {
 		t.Fatalf("unauthenticated attachment: got %d", unauth.Code)
 	}
 
-	authReq := httptest.NewRequest(http.MethodGet, path, nil)
-	authReq.AddCookie(&http.Cookie{Name: sessionCookie, Value: "session"})
+	cookie, _ := createTestSession(t, d)
+	authReq := requestWithCookie(httptest.NewRequest(http.MethodGet, path, nil), cookie)
 	auth := httptest.NewRecorder()
 	adminMux.ServeHTTP(auth, authReq)
 	if auth.Code != http.StatusOK || auth.Header().Get("Content-Type") != "image/png" || auth.Header().Get("X-Content-Type-Options") != "nosniff" || !bytes.Equal(auth.Body.Bytes(), attachmentsBytes()) {
@@ -74,7 +75,7 @@ func TestSubscribeRejectsUnsafeEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	s := &server{db: d, cfg: config.Admin{}, sessions: map[string]bool{}}
+	s := &server{db: d, cfg: config.Admin{}}
 
 	for _, endpoint := range []string{
 		"http://127.0.0.1/hook",
@@ -139,7 +140,7 @@ func TestAdminCSPRestrictsImageSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mux := (&server{cfg: config.Admin{}, sessions: map[string]bool{}}).routes(http.FileServer(http.FS(static)))
+	mux := (&server{cfg: config.Admin{}}).routes(http.FileServer(http.FS(static)))
 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -172,7 +173,9 @@ func TestMediaProxyRequiresValidSignature(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	mux := (&server{db: d, cfg: config.Admin{}, sessions: map[string]bool{}}).routes(http.NotFoundHandler())
+	s := &server{db: d, cfg: config.Admin{}}
+	mux := s.routes(http.NotFoundHandler())
+	cookie, _ := createTestSession(t, d)
 	target := url.QueryEscape(upstream.URL + "/pixel.png")
 
 	for _, tc := range []struct{ name, path string }{
@@ -181,7 +184,8 @@ func TestMediaProxyRequiresValidSignature(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+			req := requestWithCookie(httptest.NewRequest(http.MethodGet, tc.path, nil), cookie)
+			mux.ServeHTTP(rec, req)
 			if rec.Code != http.StatusForbidden {
 				t.Fatalf("got %d, want 403", rec.Code)
 			}

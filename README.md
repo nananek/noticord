@@ -82,9 +82,42 @@ $EDITOR .env
 | `TS_AUTHKEY` | Tailscale auth key |
 | `TUNNEL_TOKEN` | Cloudflare Tunnel token |
 | `NOTICORD_PUBLIC_URL` | Public URL (e.g. `https://noticord.example.com`). Used to display the Webhook URL in the admin screen |
-| `NOTICORD_ADMIN_PASSWORD` | Admin login password. **Leave empty for no auth** (protected by the Tailscale network only) |
+| `NOTICORD_ADMIN_USERNAME` | Admin login username (required) |
+| `NOTICORD_ADMIN_PASSWORD_HASH` | Argon2id PHC hash of the admin password (required). Wrap it in single quotes |
+| `NOTICORD_ORIGIN` | Public HTTPS origin for passkeys (e.g. `https://noticord.tailnet.ts.net`). Passkeys stay disabled when unset or invalid |
+| `NOTICORD_RP_ID` | Optional WebAuthn RP ID override. Defaults to the host name of `NOTICORD_ORIGIN` |
 | `NOTICORD_VAPID_SUBJECT` | VAPID contact (`mailto:you@example.com`) |
-| `NOTICORD_LANG` | UI language. `en` or `ja` (unset or unknown → `en`) |
+| `NOTICORD_LANG` | UI language. `en` or `ja` (unset or unknown → `en`). Passed through to the admin container |
+
+#### Generate the password hash
+
+Plaintext passwords and unauthenticated mode are no longer supported. Generate an Argon2id PHC hash with either command and paste the printed line into `.env`:
+
+```bash
+docker compose run --rm admin hash-password
+# or
+go run ./cmd/admin hash-password
+```
+
+The output is a single line of the form `NOTICORD_ADMIN_PASSWORD_HASH='$argon2id$...'`. Keep the single quotes: the `$` characters would otherwise be expanded by Compose.
+
+#### Migrating from `NOTICORD_ADMIN_PASSWORD`
+
+The old plaintext `NOTICORD_ADMIN_PASSWORD` and the no-auth mode are removed. If the old variable is still set, admin refuses to start and exits with a migration message.
+
+1. Set `NOTICORD_ADMIN_USERNAME` and `NOTICORD_ADMIN_PASSWORD_HASH` in `.env`.
+2. Delete `NOTICORD_ADMIN_PASSWORD` from `.env`.
+3. To use passkeys, set `NOTICORD_ORIGIN` as well.
+4. Restart with `docker compose up -d --build`.
+
+#### Register a passkey
+
+1. Sign in to the admin screen with your username and password.
+2. Open **Security** at the bottom of the sidebar.
+3. Enter your current password and an optional name, then choose **Add passkey**.
+4. Follow the browser prompt to create the passkey.
+
+After registration you can sign in from **Sign in with a passkey** or from the username field's autofill. You can rename a passkey on the Security screen; deleting one requires your current password. When `NOTICORD_ORIGIN` is not configured, the Security screen explains that passkeys need configuration and disables adding one.
 
 ### 5. Start
 
@@ -97,13 +130,15 @@ docker compose up -d --build
 
 ## Usage
 
-1. Open the admin screen over the tailnet (log in if required) and **Add to Home Screen** to install the PWA.
-2. Open **🔔 Notifications** at the bottom of the sidebar and tap **"Enable notifications"** → grant permission.
-   Enable it on multiple devices to receive on all of them. The same panel also lets you send a ✈️ test
-   notification and toggle the 📢 notification sound on/off.
+1. Open the admin screen over the tailnet, sign in with your username and password (or a passkey), and
+   **Add to Home Screen** to install the PWA.
+2. Open **Notifications** at the bottom of the sidebar and tap **"Enable notifications"** → grant permission.
+   Enable it on multiple devices to receive on all of them. The same panel also lets you send a test
+   notification and toggle the notification sound on/off.
 3. Create a Discord-compatible URL with "Issue URL" and paste it into the Discord Webhook target of the sending service.
 4. Incoming notifications appear as OS notifications + in the history. Embeds (title / description / fields /
    image / footer / color / basic Markdown) are rendered.
+5. Manage passkeys, view the signed-in user name, and log out from the bottom of the sidebar.
 
 ### Discord compatibility
 
@@ -182,7 +217,8 @@ curl -X DELETE "$WEBHOOK_URL/messages/$MID"
 
 ## Operations notes
 
-- **Data**: everything, including accepted image bytes, lives in `./data/noticord.db` (SQLite, WAL). Backup = just copy that file. Image storage grows with retained history.
+- **Data**: everything, including accepted image bytes, sessions and passkeys, lives in `./data/noticord.db` (SQLite, WAL). Backup = just copy that file. Image storage grows with retained history.
+- **Login and passkeys**: only the Argon2id PHC hash is stored in the environment. Sessions, passkeys and WebAuthn ceremonies live in the DB. Passkeys require `NOTICORD_ORIGIN` (an HTTPS origin) and HTTPS in the browser; without it password login still works.
 - **History retention**: latest 1000 messages by default (`KeepMessages` in `internal/config`).
 - **VAPID keys**: generated on admin's first start and stored in the DB. Losing the keys invalidates existing
   subscriptions, so keep `./data`.
@@ -204,7 +240,13 @@ curl -X DELETE "$WEBHOOK_URL/messages/$MID"
 ## Development
 
 ```bash
-go run ./cmd/admin     # set NOTICORD_LISTEN=:8080 etc. via env vars
+# Generate a password hash, then export the required settings.
+go run ./cmd/admin hash-password
+export NOTICORD_ADMIN_USERNAME=admin
+export NOTICORD_ADMIN_PASSWORD_HASH='$argon2id$...'
+export NOTICORD_LISTEN=127.0.0.1:8080
+# Optional: NOTICORD_ORIGIN=http://localhost:8080 enables passkeys in local development.
+go run ./cmd/admin
 docker build -f Dockerfile.admin -t noticord-admin .
 ```
 

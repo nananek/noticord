@@ -7,212 +7,657 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icon.svg">
-  <meta name="theme-color" content="#0b0f17">
+  <meta name="theme-color" content="#2F5D50">
   <style>
     :root {
-      --bg:#0b0f17; --sidebar:#0e1320; --panel:#141a26; --panel2:#1b2333;
-      --fg:#e6ebf5; --muted:#8a96ad; --accent:#5b8cff; --danger:#ff6b6b; --ok:#46d39a;
-      --line:#232b3d;
+      --bg: #FAF8F3;
+      --sidebar: #F3EFE6;
+      --surface: #FFFFFF;
+      --surface-alt: #F7F4EC;
+      --fg: #1F1D1A;
+      --muted: #5C574F;
+      --accent: #2F5D50;
+      --accent-hover: #254A40;
+      --accent-soft: #E5EFEA;
+      --danger: #A84232;
+      --danger-soft: #FBECE8;
+      --ok: #2F6B4F;
+      --line: #DDD6C8;
+      --line-strong: #C4BBA9;
+      --focus: #2F5D50;
+      --overlay: rgba(31, 29, 26, .45);
+      --scrim: rgba(31, 29, 26, .4);
+      --radius: 8px;
+      --radius-lg: 12px;
     }
     * { box-sizing: border-box; }
-    html, body { height:100%; overflow-x:hidden; }
-    body { margin:0; background:var(--bg); color:var(--fg);
-      font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
-      line-height:1.6;
-      /* iOS PWA: 縦スクロール時に横へブレる/ラバーバンドするのを防ぐ */
-      width:100%; max-width:100%; overscroll-behavior:none; }
-    button { font:inherit; border:none; border-radius:8px; padding:8px 12px; background:var(--accent); color:#fff; cursor:pointer; }
-    button.secondary { background:var(--panel2); color:var(--fg); border:1px solid #2c3650; }
-    button.ghost { background:transparent; color:var(--muted); border:1px solid var(--line); }
-    button.danger { background:transparent; color:var(--danger); border:1px solid #3a2730; }
-    button:disabled { opacity:.5; cursor:default; }
-    input, textarea, select { font:inherit; background:var(--panel2); border:1px solid #2c3650; color:var(--fg); border-radius:8px; padding:8px 10px; width:100%; }
-    a { color:var(--accent); }
-    .hidden { display:none !important; }
-    .muted { color:var(--muted); font-size:13px; }
-    .row { display:flex; gap:8px; align-items:center; }
-    .grow { flex:1; min-width:0; }
+    html, body { height: 100%; max-width: 100%; overflow-x: hidden; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+      font-size: 16px;
+      line-height: 1.65;
+      width: 100%;
+      max-width: 100%;
+      overscroll-behavior: none;
+    }
+    button, input, textarea, select { font: inherit; }
+    button {
+      border: 1px solid transparent;
+      border-radius: var(--radius);
+      padding: 8px 16px;
+      min-height: 44px;
+      background: var(--accent);
+      color: #FFFFFF;
+      cursor: pointer;
+      transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+    }
+    button:hover:not(:disabled) { background: var(--accent-hover); }
+    button:active:not(:disabled) { background: var(--accent-hover); }
+    button:disabled { cursor: not-allowed; background: var(--line-strong); color: var(--muted); border-color: var(--line-strong); }
+    button.secondary { background: var(--surface); color: var(--fg); border-color: var(--line-strong); }
+    button.secondary:hover:not(:disabled), button.secondary:active:not(:disabled) { background: var(--surface-alt); }
+    button.ghost { background: transparent; color: var(--fg); border-color: var(--line); }
+    button.ghost:hover:not(:disabled), button.ghost:active:not(:disabled) { background: var(--surface-alt); }
+    button.danger { background: transparent; color: var(--danger); border-color: var(--danger); }
+    button.danger:hover:not(:disabled), button.danger:active:not(:disabled) { background: var(--danger-soft); }
+    button.icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px;
+      min-width: 44px;
+      min-height: 44px;
+    }
+    button.icon-btn svg, button svg.icon { width: 18px; height: 18px; flex: none; }
+    button.wide { width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+    input, textarea, select {
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      color: var(--fg);
+      border-radius: var(--radius);
+      padding: 8px 16px;
+      min-height: 44px;
+      width: 100%;
+    }
+    input:hover, textarea:hover, select:hover { border-color: var(--muted); }
+    textarea { min-height: 96px; }
+    a { color: var(--accent); text-underline-offset: 2px; }
+    a:hover { color: var(--accent-hover); }
+    :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+    ::placeholder { color: var(--muted); opacity: 1; }
+    .hidden { display: none !important; }
+    .muted { color: var(--muted); font-size: 14px; }
+    .error-text { color: var(--danger); font-size: 14px; margin: 8px 0 0; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .row.wrap { flex-wrap: wrap; }
+    .mt-8 { margin-top: 8px; }
+    .mb-8 { margin-bottom: 8px; }
+    .actions-end { justify-content: flex-end; }
+    .settings-actions { margin: 16px 0 24px; }
+    .settings-bottom { margin-top: 24px; justify-content: space-between; }
+    .sheet-actions { margin: 16px 0; }
+    .grow { flex: 1; min-width: 0; }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
 
     /* ---- ログイン ---- */
-    #loginScreen { display:flex; align-items:center; justify-content:center; height:100%; }
-    #loginScreen .card { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:24px; width:320px; max-width:90vw; }
-    #loginScreen h1 { font-size:20px; margin:0 0 16px; display:flex; gap:10px; align-items:center; }
-    #loginScreen img { width:28px; height:28px; }
+    #loginScreen {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100%;
+      padding: 24px 16px;
+    }
+    .login-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      padding: 32px;
+      width: min(100%, 400px);
+    }
+    .login-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 0 0 8px;
+      font-size: 28px;
+      line-height: 1.2;
+    }
+    .login-brand img { width: 32px; height: 32px; }
+    .login-lead { margin: 0 0 24px; color: var(--muted); font-size: 14px; }
+    .field { margin-bottom: 16px; }
+    .field label, .field-label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+    .password-wrap { position: relative; display: flex; gap: 8px; align-items: stretch; }
+    .password-wrap input { flex: 1; min-width: 0; }
+    .password-toggle { flex: none; }
+    .divider {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      margin: 24px 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+    .login-card .wide + .wide { margin-top: 16px; }
 
     /* ---- アプリ本体: 2ペイン ---- */
-    #app { display:grid; grid-template-columns:260px 1fr; height:100%; }
+    #app { display: grid; grid-template-columns: 280px minmax(0, 1fr); height: 100%; }
 
     /* サイドバー */
-    .sidebar { background:var(--sidebar); border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
-    .sidebar .brand { padding:14px 16px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--line); }
-    .sidebar .brand img { width:26px; height:26px; }
-    .sidebar .brand h1 { font-size:17px; margin:0; }
-    .sidebar .channels { flex:1; overflow-y:auto; overflow-x:hidden; padding:8px; touch-action:pan-y; overscroll-behavior:contain; }
-    .sidebar .section-label { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); padding:8px 8px 4px; display:flex; align-items:center; }
-    .channel-item { display:flex; align-items:center; gap:6px; padding:7px 8px; border-radius:6px; cursor:pointer; color:var(--muted); }
-    .channel-item:hover { background:#ffffff0d; color:var(--fg); }
-    .channel-item.active { background:#ffffff14; color:#fff; }
-    .channel-item .hash { opacity:.6; font-weight:600; }
-    .channel-item .cname { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .channel-item .badge { font-size:11px; background:var(--accent); color:#fff; border-radius:999px; padding:0 6px; min-width:18px; text-align:center; }
-    .channel-item .grip { opacity:0; cursor:grab; color:var(--muted); font-size:12px; padding:0 2px; touch-action:none; }
-    .channel-item:hover .grip { opacity:.5; }
-    .channel-item.dragging { opacity:.4; }
-    .channel-item.drop-before { box-shadow:inset 0 2px 0 var(--accent); }
-    .channel-item.drop-after { box-shadow:inset 0 -2px 0 var(--accent); }
-    /* ミュート中(プッシュ通知 OFF)のチャンネルは控えめに表示する */
-    .channel-item.muted .cname { opacity:.55; }
-    .channel-item .mute-ico { font-size:11px; opacity:.6; margin-left:auto; }
+    .sidebar {
+      background: var(--sidebar);
+      border-right: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .sidebar .brand {
+      padding: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border-bottom: 1px solid var(--line);
+    }
+    .sidebar .brand img { width: 32px; height: 32px; }
+    .sidebar .brand h1 { font-size: 20px; margin: 0; line-height: 1.2; }
+    .status {
+      font-size: 14px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      white-space: nowrap;
+    }
+    .status.ok { color: var(--ok); border-color: var(--ok); }
+    .status.off { color: var(--muted); }
+    .sidebar .channels {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 8px;
+      touch-action: pan-y;
+      overscroll-behavior: contain;
+    }
+    .sidebar .section-label {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--muted);
+      padding: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .channel-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px;
+      border-radius: var(--radius);
+      cursor: pointer;
+      color: var(--muted);
+      user-select: none;
+    }
+    .channel-item:hover { background: var(--surface); color: var(--fg); }
+    .channel-item.active { background: var(--accent-soft); color: var(--fg); font-weight: 600; }
+    .channel-item .hash { color: var(--muted); font-weight: 700; }
+    .channel-item .cname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .channel-item .badge {
+      font-size: 14px;
+      background: var(--accent);
+      color: #FFFFFF;
+      border-radius: 999px;
+      padding: 0 8px;
+      min-width: 24px;
+      text-align: center;
+    }
+    .channel-item .grip {
+      cursor: grab;
+      color: var(--muted);
+      font-size: 14px;
+      padding: 0 4px;
+      touch-action: none;
+      opacity: 0;
+    }
+    .channel-item:hover .grip, .channel-item:focus-visible .grip { opacity: 1; }
+    .channel-item.dragging { opacity: .4; }
+    .channel-item.drop-before { box-shadow: inset 0 3px 0 var(--accent); }
+    .channel-item.drop-after { box-shadow: inset 0 -3px 0 var(--accent); }
+    .channel-item.muted .cname { color: var(--muted); }
+    .channel-item .mute-ico { display: inline-flex; color: var(--muted); flex: none; }
+    .channel-item .mute-ico svg { width: 16px; height: 16px; }
 
     /* チャンネルグループ(折りたたみ可能なカテゴリ) */
-    .group { margin-top:16px; }
-    .group-head { display:flex; align-items:center; gap:4px; padding:6px 6px 2px; cursor:pointer;
-      font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); user-select:none; }
-    .group-head:hover { color:var(--fg); }
-    /* 折りたたみ時に見出しへ出す未読合計バッジ */
-    .group-head .gbadge { text-transform:none; letter-spacing:0; margin-left:2px; }
-    .group-head .chevron { font-size:10px; transition:transform .15s; flex:none; width:12px; text-align:center; }
-    .group-head.collapsed .chevron { transform:rotate(-90deg); }
-    .group-head .gname { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .group-head .ghandle { opacity:0; cursor:grab; padding:0 2px; touch-action:none; }
-    .group-head:hover .ghandle { opacity:.5; }
-    .group-head .gmenu { opacity:0; background:none; border:none; color:var(--muted); padding:0 4px; cursor:pointer; font-size:13px; }
-    .group-head:hover .gmenu { opacity:.7; }
-    .group-head.dragging { opacity:.4; }
-    .group-head.drop-before { box-shadow:inset 0 2px 0 var(--accent); }
-    .group-children.collapsed { display:none; }
-    /* グループ内のチャンネルは少しインデントする */
-    .group-children .channel-item { margin-left:6px; }
-    /* グループ見出しへドロップ(チャンネルをそのグループへ移動)時のハイライト */
-    .group-head.drop-into { background:#5b8cff22; border-radius:6px; color:var(--fg); }
-    /* Discord 風「new messages」未読仕切り */
-    .new-divider { display:flex; align-items:center; gap:8px; margin:6px 0; color:var(--danger); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; }
-    .new-divider::before { content:""; flex:1; height:1px; background:var(--danger); opacity:.6; }
-    .new-divider::after { content:""; height:1px; background:var(--danger); opacity:.6; width:8px; }
-    .sidebar .foot { border-top:1px solid var(--line); padding:10px; display:flex; flex-direction:column; gap:8px; }
-    .sidebar .foot .row { flex-wrap:wrap; }
-    .push-guide { font-size:12px; line-height:1.5; color:#ffe1a8; background:#3a2f17; border:1px solid #5c4a20; border-radius:8px; padding:8px 10px; }
-    .push-guide b { color:#fff; }
-    .status { font-size:12px; padding:3px 8px; border-radius:999px; background:var(--panel2); }
-    .status.ok { color:var(--ok); }
-    .status.off { color:var(--muted); }
+    .group { margin-top: 16px; }
+    .group-head {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 8px;
+      border-radius: var(--radius);
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--muted);
+      user-select: none;
+    }
+    .group-head:hover { background: var(--surface); color: var(--fg); }
+    .group-head .gbadge { margin-left: 4px; }
+    .group-head .chevron { transition: transform .15s ease; flex: none; display: inline-flex; }
+    .group-head .chevron svg { width: 16px; height: 16px; }
+    .group-head.collapsed .chevron { transform: rotate(-90deg); }
+    .group-head .gname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .group-head .ghandle { cursor: grab; padding: 0 4px; touch-action: none; opacity: 0; display: inline-flex; }
+    .group-head:hover .ghandle, .group-head:focus-visible .ghandle { opacity: 1; }
+    .group-head .ghandle svg { width: 16px; height: 16px; }
+    .group-head .gmenu {
+      opacity: 0;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      padding: 4px;
+      min-height: 40px;
+      min-width: 40px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .group-head .gmenu svg { width: 16px; height: 16px; }
+    .group-head:hover .gmenu, .group-head:focus-within .gmenu { opacity: 1; }
+    .group-head .gmenu:hover { background: var(--surface); color: var(--fg); }
+    .group-head.dragging { opacity: .4; }
+    .group-head.drop-before { box-shadow: inset 0 3px 0 var(--accent); }
+    .group-children.collapsed { display: none; }
+    .group-children .channel-item { margin-left: 8px; }
+    .group-head.drop-into { background: var(--accent-soft); color: var(--fg); }
+
+    /* 未読仕切り */
+    .new-divider {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 16px 0;
+      color: var(--danger);
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .new-divider::before { content: ""; flex: 1; height: 1px; background: var(--danger); }
+    .new-divider::after { content: ""; height: 1px; background: var(--danger); width: 16px; }
+
+    .sidebar .foot {
+      border-top: 1px solid var(--line);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .account-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .account-name { font-size: 14px; color: var(--fg); overflow-wrap: anywhere; }
+    .push-guide {
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--fg);
+      background: var(--surface-alt);
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius);
+      padding: 8px 16px;
+      margin: 8px 0;
+    }
+    .push-guide b { font-weight: 700; }
 
     /* メイン */
-    .main { display:flex; flex-direction:column; min-width:0; min-height:0; }
-    .main .header { display:flex; align-items:center; gap:10px; padding:12px 16px; border-bottom:1px solid var(--line); }
-    .main .header .title { font-weight:700; font-size:16px; display:flex; align-items:center; gap:4px; }
-    .main .header .topic { color:var(--muted); font-size:13px; border-left:1px solid var(--line); padding-left:10px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .timeline { flex:1; overflow-y:auto; overflow-x:hidden; padding:16px; display:flex; flex-direction:column; gap:2px;
-      /* iOS: 縦スワイプのわずかな横成分を横パンとして拾わせない */
-      touch-action:pan-y; overscroll-behavior:contain; }
+    .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+    .main .header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      min-height: 64px;
+      border-bottom: 1px solid var(--line);
+      background: var(--surface);
+    }
+    .main .header .title {
+      font-weight: 700;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+      flex: none;
+      max-width: 45%;
+    }
+    .main .header .title .hash { color: var(--muted); }
+    .main .header .title span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .main .header .topic {
+      color: var(--muted);
+      font-size: 14px;
+      border-left: 1px solid var(--line);
+      padding-left: 8px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+      min-width: 0;
+    }
+    .timeline {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      touch-action: pan-y;
+      overscroll-behavior: contain;
+    }
 
-    /* メッセージ行(Discord風) */
-    .message-row { display:flex; gap:12px; padding:8px 8px; border-radius:6px; }
-    .message-row:hover { background:#ffffff08; }
-    .message-row .avatar { width:40px; height:40px; border-radius:50%; flex:none; background:var(--panel2); display:flex; align-items:center; justify-content:center; font-weight:700; color:#fff; overflow:hidden; }
-    .message-row .avatar img { width:100%; height:100%; object-fit:cover; }
-    .message-row .body { flex:1; min-width:0; }
-    .message-row .meta { display:flex; align-items:baseline; gap:8px; }
-    .message-row .author { font-weight:600; }
-    .message-row .time { color:var(--muted); font-size:12px; }
-    .message-row .del { margin-left:auto; visibility:hidden; }
-    .message-row:hover .del { visibility:visible; }
-    .message-row .text { word-break:break-word; }
-    .message-row code { background:#0008; padding:1px 5px; border-radius:4px; font-family:ui-monospace,Menlo,monospace; font-size:.9em; }
-    .md-ts { background:#5b8cff26; border-radius:3px; padding:0 2px; white-space:nowrap; }
+    /* メッセージ行 */
+    .message-row {
+      display: flex;
+      gap: 16px;
+      padding: 8px;
+      border-radius: var(--radius);
+    }
+    .message-row:hover { background: var(--surface-alt); }
+    .message-row.updated { background: var(--accent-soft); transition: background-color 1.2s ease; }
+    .message-row .avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      flex: none;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      overflow: hidden;
+    }
+    .message-row .avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .message-row .body { flex: 1; min-width: 0; }
+    .message-row .meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .message-row .author { font-weight: 700; }
+    .message-row .time { color: var(--muted); font-size: 14px; }
+    .message-row .del {
+      margin-left: auto;
+      min-height: 40px;
+      min-width: 40px;
+      padding: 4px;
+      color: var(--muted);
+      visibility: hidden;
+    }
+    .message-row:hover .del, .message-row:focus-within .del { visibility: visible; }
+    .message-row .del svg { width: 16px; height: 16px; }
+    .message-row .text { word-break: break-word; }
+    .message-row code {
+      background: var(--surface-alt);
+      border: 1px solid var(--line);
+      padding: 0 4px;
+      border-radius: 4px;
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+      font-size: 14px;
+    }
+    .md-ts { background: var(--accent-soft); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
 
     /* embed カード */
-    .embed { background:var(--panel2); border-left:4px solid #4f545c; border-radius:4px; padding:10px 12px; margin-top:6px; max-width:520px; }
-    .embed-grid { display:flex; gap:12px; }
-    .embed-main { flex:1; min-width:0; }
-    .embed-author { display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600; margin-bottom:4px; }
-    .embed-author-icon { width:20px; height:20px; border-radius:50%; }
-    .embed-title { font-weight:700; margin-bottom:4px; }
-    .embed-title a { text-decoration:none; }
-    .embed-desc { font-size:14px; color:#dbe0ea; word-break:break-word; }
-    .embed-fields { display:grid; grid-template-columns:1fr; gap:8px; margin-top:8px; }
-    .embed-field-name { font-weight:600; font-size:13px; }
-    .embed-field-value { font-size:14px; color:#dbe0ea; }
-    @media (min-width:480px) { .embed-fields { grid-template-columns:repeat(3,1fr); } .embed-field:not(.inline) { grid-column:1 / -1; } }
-    .embed-image { max-width:100%; border-radius:6px; margin-top:8px; display:block; }
-    .embed-thumb { width:72px; height:72px; object-fit:cover; border-radius:6px; flex:none; }
-    .embed-footer { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); margin-top:8px; }
-    .embed-footer-icon { width:18px; height:18px; border-radius:50%; }
-    /* Webhook 画像。最大幅を抑え、モバイルでもタイムラインを横にはみ出させない。 */
-    .attachments { display:flex; flex-direction:column; gap:8px; margin-top:8px; max-width:520px; }
-    .attachment { margin:0; background:var(--panel2); border:1px solid var(--line); border-radius:6px; overflow:hidden; }
-    .attachment-image { display:block; max-width:100%; max-height:480px; object-fit:contain; background:#0004; }
-    .attachment figcaption, .attachment-fallback { padding:5px 8px; color:var(--muted); font-size:12px; word-break:break-word; }
-    .attachment-failed { color:var(--danger); }
+    .embed {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-left: 4px solid var(--embed-color, var(--line-strong));
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-top: 8px;
+      max-width: min(520px, 100%);
+    }
+    .embed-grid { display: flex; gap: 16px; }
+    .embed-main { flex: 1; min-width: 0; }
+    .embed-author { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+    .embed-author-icon { width: 24px; height: 24px; border-radius: 50%; }
+    .embed-title { font-weight: 700; margin-bottom: 4px; }
+    .embed-title a { text-decoration: none; }
+    .embed-desc { font-size: 16px; color: var(--fg); word-break: break-word; }
+    .embed-fields { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 8px; }
+    .embed-field-name { font-weight: 700; font-size: 14px; }
+    .embed-field-value { font-size: 16px; color: var(--fg); word-break: break-word; }
+    @media (min-width: 480px) {
+      .embed-fields { grid-template-columns: repeat(3, 1fr); }
+      .embed-field:not(.inline) { grid-column: 1 / -1; }
+    }
+    .embed-image { max-width: 100%; border-radius: var(--radius); margin-top: 8px; display: block; }
+    .embed-thumb { width: 72px; height: 72px; object-fit: cover; border-radius: var(--radius); flex: none; }
+    .embed-footer { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); margin-top: 8px; }
+    .embed-footer-icon { width: 18px; height: 18px; border-radius: 50%; }
+    .attachments { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; max-width: min(520px, 100%); }
+    .attachment { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+    .attachment-image { display: block; max-width: 100%; max-height: 480px; object-fit: contain; background: var(--surface-alt); }
+    .attachment figcaption, .attachment-fallback {
+      padding: 8px;
+      color: var(--muted);
+      font-size: 14px;
+      word-break: break-word;
+    }
+    .attachment-failed { color: var(--danger); }
 
-    .center { text-align:center; color:var(--muted); padding:40px 0; }
+    .center { text-align: center; color: var(--muted); padding: 32px 16px; }
 
     /* モーダル */
-    .modal-bg { position:fixed; inset:0; background:#000a; display:flex; align-items:center; justify-content:center; padding:16px; z-index:50; }
-    .modal { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:20px; width:520px; max-width:95vw; max-height:90vh; overflow-y:auto; }
-    .modal h2 { font-size:16px; margin:0 0 14px; }
-    .modal .field { margin-bottom:12px; }
-    .modal .field label { display:block; font-size:12px; color:var(--muted); margin-bottom:4px; }
-    .url { font-family:ui-monospace,Menlo,monospace; font-size:12px; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px; word-break:break-all; margin:6px 0; }
-    .wh { border-top:1px solid var(--line); padding:10px 0; }
-    .wh:first-of-type { border-top:none; }
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: var(--overlay);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      width: min(100%, 560px);
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+    .modal h2 { font-size: 20px; margin: 0 0 8px; }
+    .modal h3 { font-size: 16px; margin: 24px 0 8px; }
+    .modal .field { margin-bottom: 16px; }
+    .modal .field label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+    .url {
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+      font-size: 14px;
+      background: var(--surface-alt);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 8px;
+      word-break: break-all;
+      margin: 8px 0;
+    }
+    .wh { border-top: 1px solid var(--line); padding: 16px 0; }
+    .wh:first-of-type { border-top: none; }
 
-    /* 通知設定ボトムシート(下から出る) */
-    .sheet-bg { align-items:flex-end; }
-    .sheet { background:var(--panel); border:1px solid var(--line); border-bottom:none;
-      border-radius:14px 14px 0 0; padding:18px; padding-bottom:calc(18px + env(safe-area-inset-bottom));
-      width:100%; max-width:560px; animation:sheet-up .22s ease; }
-    @keyframes sheet-up { from { transform:translateY(100%); } to { transform:translateY(0); } }
-    .sheet-head { display:flex; align-items:center; gap:10px; margin-bottom:4px; }
-    .sheet-head h2 { font-size:16px; margin:0; }
+    /* セキュリティ設定 */
+    .security-section { margin-top: 24px; }
+    .security-note {
+      background: var(--surface-alt);
+      border: 1px solid var(--line-strong);
+      border-radius: var(--radius);
+      padding: 16px;
+      font-size: 14px;
+      margin: 8px 0 16px;
+    }
+    .passkey-list { list-style: none; padding: 0; margin: 16px 0; display: flex; flex-direction: column; gap: 16px; }
+    .passkey-item { border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+    .passkey-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .passkey-row input { flex: 1; min-width: 160px; }
+    .passkey-meta { margin-top: 8px; color: var(--muted); font-size: 14px; display: flex; gap: 16px; flex-wrap: wrap; }
+    .passkey-delete { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+    .passkey-empty { color: var(--muted); font-size: 14px; margin: 8px 0; }
+
+    /* 通知設定ボトムシート */
+    .sheet-bg { align-items: flex-end; }
+    .sheet {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-bottom: none;
+      border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+      padding: 24px;
+      padding-bottom: calc(24px + env(safe-area-inset-bottom));
+      width: min(100%, 560px);
+      animation: sheet-up .2s ease;
+    }
+    @keyframes sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+    .sheet-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+    .sheet-head h2 { font-size: 20px; margin: 0; }
+
     /* トグルスイッチ */
-    .switch-row { display:flex; align-items:center; justify-content:space-between; gap:12px;
-      padding:12px 2px; cursor:pointer; }
-    .switch { appearance:none; -webkit-appearance:none; flex:none; width:46px; height:26px; margin:0;
-      border-radius:999px; background:var(--panel2); border:1px solid #2c3650; position:relative;
-      cursor:pointer; transition:background .15s, border-color .15s; }
-    .switch::after { content:""; position:absolute; top:2px; left:2px; width:20px; height:20px;
-      border-radius:50%; background:var(--muted); transition:transform .15s, background .15s; }
-    .switch:checked { background:var(--accent); border-color:var(--accent); }
-    .switch:checked::after { transform:translateX(20px); background:#fff; }
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 8px 0;
+      cursor: pointer;
+    }
+    .switch {
+      appearance: none;
+      -webkit-appearance: none;
+      flex: none;
+      width: 48px;
+      height: 28px;
+      margin: 0;
+      min-height: 0;
+      padding: 0;
+      border-radius: 999px;
+      background: var(--line-strong);
+      border: 1px solid var(--line-strong);
+      position: relative;
+      cursor: pointer;
+      transition: background-color .15s ease, border-color .15s ease;
+    }
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--surface);
+      transition: transform .15s ease;
+    }
+    .switch:checked { background: var(--accent); border-color: var(--accent); }
+    .switch:checked::after { transform: translateX(20px); }
 
     /* トースト */
-    .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--panel2); border:1px solid #2c3650; padding:10px 16px; border-radius:10px; opacity:0; transition:opacity .2s; pointer-events:none; z-index:60; white-space:pre-line; max-width:90vw; font-size:13px; }
-    .toast.show { opacity:1; }
+    .toast {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--fg);
+      color: var(--surface);
+      border: 1px solid var(--fg);
+      padding: 8px 16px;
+      border-radius: var(--radius);
+      opacity: 0;
+      transition: opacity .2s ease;
+      pointer-events: none;
+      z-index: 60;
+      white-space: pre-line;
+      max-width: 90vw;
+      font-size: 14px;
+    }
+    .toast.show { opacity: 1; }
 
     /* モバイル: サイドバーをドロワー化 */
-    .mobile-only { display:none; }
-    /* ドロワー開時の背面スクリム(右側の余白タップで閉じる/メイン誤操作を防ぐ) */
-    #drawerScrim { display:none; }
-    @media (max-width:720px) {
-      #app { grid-template-columns:1fr; }
-      .sidebar { position:fixed; inset:0 40% 0 0; z-index:40; transform:translateX(-100%); transition:transform .2s; }
-      #app.drawer-open .sidebar { transform:translateX(0); }
-      #app.drawer-open #drawerScrim { display:block; position:fixed; inset:0; z-index:39; background:#0006; }
-      .mobile-only { display:inline-flex; }
-      /* タッチ端末はホバーが無いので、グループ操作ボタンを常時表示する */
-      .group-head .gmenu, .group-head .ghandle, .channel-item .grip { opacity:.5; }
+    .mobile-only { display: none; }
+    #drawerScrim { display: none; }
+    @media (max-width: 720px) {
+      #app { grid-template-columns: minmax(0, 1fr); }
+      .sidebar {
+        position: fixed;
+        inset: 0 auto 0 0;
+        width: min(84vw, 300px);
+        z-index: 40;
+        transform: translateX(-100%);
+        transition: transform .2s ease;
+      }
+      #app.drawer-open .sidebar { transform: translateX(0); }
+      #app.drawer-open #drawerScrim {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 39;
+        background: var(--scrim);
+      }
+      .mobile-only { display: inline-flex; }
+      .group-head .gmenu, .group-head .ghandle, .channel-item .grip { opacity: 1; }
+      .main .header .topic { display: none; }
+      .message-row .del { visibility: visible; }
+      .modal { padding: 16px; }
+      .login-card { padding: 24px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+        scroll-behavior: auto !important;
+      }
     }
   </style>
 </head>
 <body>
   <!-- ログイン -->
   <div id="loginScreen" class="hidden">
-    <div class="card">
-      <h1><img src="/icon.svg" alt="">noticord</h1>
-      <div class="field">
-        <input id="password" type="password" placeholder="パスワード" autocomplete="current-password" data-i18n-ph="login.password_ph">
-      </div>
-      <button id="loginBtn" style="width:100%" data-i18n="login.button">ログイン</button>
-      <p id="loginError" class="muted"></p>
+    <div class="login-card">
+      <h1 class="login-brand"><img src="/icon.svg" alt="">noticord</h1>
+      <p class="login-lead" data-i18n="login.lead">通知を受け取るアカウントにログインしてください。</p>
+      <form id="loginForm">
+        <div class="field">
+          <label for="loginUsername" data-i18n="login.username_label">ユーザー名</label>
+          <input id="loginUsername" name="username" type="text"
+            autocomplete="username webauthn" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+        </div>
+        <div class="field">
+          <label for="password" data-i18n="login.password_label">パスワード</label>
+          <div class="password-wrap">
+            <input id="password" name="password" type="password" autocomplete="current-password" required>
+            <button id="togglePasswordBtn" type="button" class="ghost password-toggle" aria-pressed="false">
+              <span id="togglePasswordLabel" data-i18n="login.show_password">表示</span>
+            </button>
+          </div>
+        </div>
+        <p id="loginError" class="error-text" role="alert" aria-live="assertive"></p>
+        <button id="loginBtn" type="submit" class="wide" data-i18n="login.button">ログイン</button>
+      </form>
+      <div id="loginDivider" class="divider hidden"><span data-i18n="login.or">または</span></div>
+      <button id="passkeyLoginBtn" type="button" class="secondary wide hidden">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <circle cx="8" cy="15" r="4"></circle><path d="M10.8 12.2 20 3"></path><path d="m16 7 3 3"></path><path d="m14 9 2 2"></path>
+        </svg>
+        <span data-i18n="login.passkey">パスキーでログイン</span>
+      </button>
     </div>
   </div>
 
   <!-- アプリ -->
   <div id="app" class="hidden">
-    <!-- ドロワー開時に右側の余白を覆うスクリム(タップで閉じる) -->
     <div id="drawerScrim"></div>
-    <!-- サイドバー -->
     <aside class="sidebar">
       <div class="brand">
         <img src="/icon.svg" alt="">
@@ -222,28 +667,62 @@
       <div class="channels">
         <div class="section-label">
           <span class="grow" data-i18n="sidebar.channels">チャンネル</span>
-          <button id="addGroupBtn" class="ghost" style="padding:2px 8px" title="グループを追加" data-i18n-title="sidebar.add_group">📁＋</button>
-          <button id="addChannelBtn" class="ghost" style="padding:2px 8px; margin-left:4px" title="チャンネルを追加" data-i18n-title="sidebar.add_channel">＋</button>
+          <button id="addGroupBtn" type="button" class="ghost icon-btn"
+            title="グループを追加" data-i18n-title="sidebar.add_group"
+            aria-label="グループを追加" data-i18n-aria-label="sidebar.add_group">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><path d="M12 11v6"></path><path d="M9 14h6"></path>
+            </svg>
+          </button>
+          <button id="addChannelBtn" type="button" class="ghost icon-btn"
+            title="チャンネルを追加" data-i18n-title="sidebar.add_channel"
+            aria-label="チャンネルを追加" data-i18n-aria-label="sidebar.add_channel">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M12 5v14"></path><path d="M5 12h14"></path>
+            </svg>
+          </button>
         </div>
         <div id="channelList"></div>
       </div>
       <div class="foot">
-        <button id="notifSettingsBtn" class="secondary grow">🔔 <span data-i18n="notif.settings">通知設定</span></button>
-        <div class="row">
-          <span class="muted grow" id="footNote"></span>
-          <button id="logoutBtn" class="ghost hidden" data-i18n="logout">ログアウト</button>
+        <button id="notifSettingsBtn" type="button" class="secondary wide">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path><path d="M13.7 21a2 2 0 0 1-3.4 0"></path>
+          </svg>
+          <span data-i18n="notif.settings">通知設定</span>
+        </button>
+        <button id="securityBtn" type="button" class="secondary wide">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"></path><path d="m9 12 2 2 4-4"></path>
+          </svg>
+          <span data-i18n="security.title">セキュリティ</span>
+        </button>
+        <div class="account-row">
+          <span id="currentUsername" class="account-name grow"></span>
+          <button id="logoutBtn" type="button" class="ghost hidden" data-i18n="logout">ログアウト</button>
         </div>
       </div>
     </aside>
 
-    <!-- メイン -->
     <main class="main">
       <div class="header">
-        <button id="menuBtn" class="ghost mobile-only" title="チャンネル" data-i18n-title="header.menu">☰</button>
-        <span class="title"><span class="hash" style="opacity:.5">#</span><span id="curChannelName">—</span></span>
+        <button id="menuBtn" type="button" class="ghost icon-btn mobile-only"
+          title="チャンネル" data-i18n-title="header.menu"
+          aria-label="チャンネル" data-i18n-aria-label="header.menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M4 7h16"></path><path d="M4 12h16"></path><path d="M4 17h16"></path>
+          </svg>
+        </button>
+        <span class="title"><span class="hash">#</span><span id="curChannelName">—</span></span>
         <span id="curTopic" class="topic"></span>
-        <span class="grow"></span>
-        <button id="settingsBtn" class="ghost" title="チャンネル設定" data-i18n-title="header.settings">⚙</button>
+        <button id="settingsBtn" type="button" class="ghost icon-btn"
+          title="チャンネル設定" data-i18n-title="header.settings"
+          aria-label="チャンネル設定" data-i18n-aria-label="header.settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path>
+          </svg>
+        </button>
       </div>
       <div id="timeline" class="timeline">
         <p class="center" data-i18n="timeline.select_channel">チャンネルを選択してください</p>
@@ -253,111 +732,149 @@
 
   <!-- チャンネル追加モーダル -->
   <div id="addChannelModal" class="modal-bg hidden">
-    <div class="modal">
-      <h2 data-i18n="addch.title">チャンネルを追加</h2>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="addChannelTitle">
+      <h2 id="addChannelTitle" data-i18n="addch.title">チャンネルを追加</h2>
       <div class="field">
-        <label data-i18n="addch.name_label">チャンネル名(小文字・記号は - に変換されます)</label>
+        <label for="newChannelName" data-i18n="addch.name_label">チャンネル名(小文字・記号は - に変換されます)</label>
         <input id="newChannelName" placeholder="alerts">
       </div>
       <div class="field">
-        <label data-i18n="addch.topic_label">トピック(任意)</label>
+        <label for="newChannelTopic" data-i18n="addch.topic_label">トピック(任意)</label>
         <input id="newChannelTopic" placeholder="サーバー監視アラート" data-i18n-ph="addch.topic_ph">
       </div>
-      <div class="row" style="justify-content:flex-end">
-        <button class="ghost" data-close-modal data-i18n="common.cancel">キャンセル</button>
-        <button id="createChannelBtn" data-i18n="common.create">作成</button>
+      <div class="row wrap actions-end">
+        <button type="button" class="ghost" data-close-modal data-i18n="common.cancel">キャンセル</button>
+        <button id="createChannelBtn" type="button" data-i18n="common.create">作成</button>
       </div>
     </div>
   </div>
 
-  <!-- チャンネル作成完了モーダル(自動発行された Webhook URL を即表示) -->
+  <!-- チャンネル作成完了モーダル -->
   <div id="createdModal" class="modal-bg hidden">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="createdTitle">
       <h2 id="createdTitle"></h2>
       <p class="muted" data-i18n="created.desc">このチャンネル宛の Webhook URL を発行しました。送信元サービスの Discord Webhook 先に貼り付けてください。</p>
       <div class="url" id="createdUrl"></div>
-      <div class="row">
-        <button id="createdCopyBtn" data-i18n="created.copy">URL をコピー</button>
+      <div class="row wrap">
+        <button id="createdCopyBtn" type="button" data-i18n="created.copy">URL をコピー</button>
         <span class="grow"></span>
-        <button class="ghost" data-close-modal data-i18n="common.close">閉じる</button>
+        <button type="button" class="ghost" data-close-modal data-i18n="common.close">閉じる</button>
       </div>
     </div>
   </div>
 
   <!-- チャンネル設定モーダル -->
   <div id="settingsModal" class="modal-bg hidden">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="setTitle">
       <h2 id="setTitle"></h2>
       <div class="field">
-        <label data-i18n="settings.name_label">チャンネル名</label>
+        <label for="setName" data-i18n="settings.name_label">チャンネル名</label>
         <input id="setName">
       </div>
       <div class="field">
-        <label data-i18n="settings.topic_label">トピック</label>
+        <label for="setTopic" data-i18n="settings.topic_label">トピック</label>
         <input id="setTopic">
       </div>
       <div class="field">
-        <label data-i18n="settings.group_label">グループ</label>
+        <label for="setGroup" data-i18n="settings.group_label">グループ</label>
         <select id="setGroup"></select>
       </div>
 
       <label class="switch-row" for="setNotify">
-        <span>🔔 <span data-i18n="settings.notify_label">プッシュ通知</span></span>
+        <span data-i18n="settings.notify_label">プッシュ通知</span>
         <input type="checkbox" id="setNotify" class="switch">
       </label>
       <label class="switch-row" for="setSound">
-        <span>📢 <span data-i18n="settings.sound_label">通知音</span></span>
+        <span data-i18n="settings.sound_label">通知音</span>
         <input type="checkbox" id="setSound" class="switch">
       </label>
       <label class="switch-row" for="setBadge">
-        <span>🔵 <span data-i18n="settings.badge_label">未読バッジ</span></span>
+        <span data-i18n="settings.badge_label">未読バッジ</span>
         <input type="checkbox" id="setBadge" class="switch">
       </label>
 
-      <div class="row" style="margin:14px 0 18px">
-        <button id="saveChannelBtn" data-i18n="common.save">保存</button>
+      <div class="row wrap settings-actions">
+        <button id="saveChannelBtn" type="button" data-i18n="common.save">保存</button>
         <span class="grow"></span>
-        <button id="deleteChannelBtn" class="danger" data-i18n="settings.delete_channel">チャンネルを削除</button>
+        <button id="deleteChannelBtn" type="button" class="danger" data-i18n="settings.delete_channel">チャンネルを削除</button>
       </div>
 
-      <h2>Webhook URL</h2>
+      <h2 data-i18n="settings.webhook_heading">Webhook URL</h2>
       <p class="muted" data-i18n="settings.webhook_desc">このチャンネルに届くDiscord互換URLです。送信元サービスのWebhook先に貼り付けてください。</p>
-      <div class="row" style="margin-bottom:8px">
+      <div class="row mb-8">
         <input id="newWebhookName" class="grow" placeholder="用途名 (例: Grafana)" data-i18n-ph="settings.webhook_name_ph">
-        <button id="createWebhookBtn" data-i18n="settings.webhook_create">発行</button>
+        <button id="createWebhookBtn" type="button" data-i18n="settings.webhook_create">発行</button>
       </div>
       <div id="webhookList"></div>
 
-      <div class="row" style="margin-top:18px; justify-content:space-between">
-        <button id="clearMessagesBtn" class="danger" data-i18n="settings.clear_history">このチャンネルの履歴を全削除</button>
-        <button class="ghost" data-close-modal data-i18n="common.close">閉じる</button>
+      <div class="row wrap settings-bottom">
+        <button id="clearMessagesBtn" type="button" class="danger" data-i18n="settings.clear_history">このチャンネルの履歴を全削除</button>
+        <button type="button" class="ghost" data-close-modal data-i18n="common.close">閉じる</button>
       </div>
     </div>
   </div>
 
-  <!-- 通知設定(下から出るボトムシート) -->
+  <!-- セキュリティ設定モーダル -->
+  <div id="securityModal" class="modal-bg hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="securityTitle">
+      <h2 id="securityTitle" data-i18n="security.title">セキュリティ</h2>
+      <p class="muted" data-i18n="security.account_desc">ログイン中のユーザー</p>
+      <p class="row"><strong id="securityUsername"></strong></p>
+
+      <div class="security-section">
+        <h3 data-i18n="security.passkeys_heading">パスキー</h3>
+        <p class="muted" data-i18n="security.passkeys_desc">登録したパスキーで、パスワードなしでログインできます。</p>
+        <div id="passkeyUnavailable" class="security-note hidden" data-i18n="security.unavailable">パスキーはサーバーで設定されていません。NOTICORD_ORIGIN を設定して再起動してください。</div>
+        <div id="passkeyBrowserUnsupported" class="security-note hidden" data-i18n="security.browser_unsupported">このブラウザはパスキーに対応していません。</div>
+        <div id="securityError" class="error-text" role="alert" aria-live="assertive"></div>
+        <ul id="passkeyList" class="passkey-list"></ul>
+
+        <div class="field">
+          <label for="newPasskeyName" data-i18n="security.passkey_name_label">パスキーの名前(任意)</label>
+          <input id="newPasskeyName" maxlength="100" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="newPasskeyPassword" data-i18n="security.current_password_label">現在のパスワード</label>
+          <input id="newPasskeyPassword" type="password" autocomplete="current-password">
+        </div>
+        <div class="row wrap">
+          <button id="addPasskeyBtn" type="button" data-i18n="security.add_button">パスキーを追加</button>
+          <span class="grow"></span>
+          <button type="button" class="ghost" data-close-modal data-i18n="common.close">閉じる</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 通知設定ボトムシート -->
   <div id="notifSheet" class="modal-bg sheet-bg hidden">
-    <div class="sheet">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="notifSheetTitle">
       <div class="sheet-head">
-        <h2 data-i18n="notif.settings">通知設定</h2>
+        <h2 id="notifSheetTitle" data-i18n="notif.settings">通知設定</h2>
         <span id="notifDotSheet" class="status off" data-i18n="notif.label">通知</span>
         <span class="grow"></span>
-        <button class="ghost" data-close-modal data-i18n="common.close">閉じる</button>
+        <button type="button" class="ghost" data-close-modal data-i18n="common.close">閉じる</button>
       </div>
       <div id="pushGuide" class="push-guide hidden"></div>
-      <div class="row" style="margin:12px 0">
-        <button id="enableBtn" class="secondary grow" data-i18n="notif.enable">通知を有効化</button>
-        <button id="disableBtn" class="secondary grow hidden" data-i18n="notif.disable">通知を無効化</button>
-        <button id="testBtn" class="ghost" title="テスト通知を送信" data-i18n-title="notif.test">✈️ <span data-i18n="notif.test_label">テスト</span></button>
+      <div class="row wrap sheet-actions">
+        <button id="enableBtn" type="button" class="secondary grow" data-i18n="notif.enable">通知を有効化</button>
+        <button id="disableBtn" type="button" class="secondary grow hidden" data-i18n="notif.disable">通知を無効化</button>
+        <button id="testBtn" type="button" class="ghost" title="テスト通知を送信" data-i18n-title="notif.test"
+          aria-label="テスト通知を送信" data-i18n-aria-label="notif.test">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="m22 2-7 20-4-9-9-4z"></path><path d="M22 2 11 13"></path>
+          </svg>
+          <span data-i18n="notif.test_label">テスト</span>
+        </button>
       </div>
       <label class="switch-row" for="soundToggle">
-        <span>📢 <span data-i18n="notif.sound">通知音</span></span>
+        <span data-i18n="notif.sound">通知音</span>
         <input type="checkbox" id="soundToggle" class="switch">
       </label>
     </div>
   </div>
 
-  <div id="toast" class="toast"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/app.js"></script>
 </body>
 </html>

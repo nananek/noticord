@@ -56,6 +56,7 @@ const I18N = {
     'settings.sound_label': 'Notification sound',
     'settings.badge_label': 'Unread badge',
     'settings.delete_channel': 'Delete channel',
+    'settings.webhook_heading': 'Webhook URL',
     'settings.webhook_desc': 'A Discord-compatible URL that delivers to this channel. Paste it into the webhook target of the sending service.',
     'settings.webhook_name_ph': 'Purpose (e.g. Grafana)',
     'settings.webhook_create': 'Issue',
@@ -79,8 +80,8 @@ const I18N = {
     'toast.delete_failed': 'Could not delete',
     'toast.channel_deleted': 'Channel deleted',
     'toast.webhook_created': 'Webhook issued',
-    'push.guide_ios_pwa': '📲 On iPhone / iPad, use the share menu’s "Add to Home Screen", <b>launch from that icon</b>, and then enable notifications. They will not fire in a Safari tab.',
-    'push.guide_ios_old': '📲 This device cannot receive notifications. Update to iOS 16.4+ and launch from the icon added to the Home Screen.',
+    'push.guide_ios_pwa': 'On iPhone / iPad, use the share menu’s "Add to Home Screen", <b>launch from that icon</b>, and then enable notifications. They will not fire in a Safari tab.',
+    'push.guide_ios_old': 'This device cannot receive notifications. Update to iOS 16.4+ and launch from the icon added to the Home Screen.',
     'push.guide_unsupported': 'This browser does not support Web Push.',
     'push.sent': 'Sent: {sent}/{subs}{detail}',
     'push.expired': 'expired ({status})',
@@ -97,6 +98,59 @@ const I18N = {
     'confirm.delete_channel': 'Delete #{name}?\nIts webhooks and history will all be deleted.',
     'confirm.delete_webhook': 'Delete this webhook?',
     'confirm.clear_history': 'Delete all history in this channel?',
+    'login.lead': 'Sign in to the account that receives your notifications.',
+    'login.username_label': 'Username',
+    'login.password_label': 'Password',
+    'login.show_password': 'Show',
+    'login.hide_password': 'Hide',
+    'login.or': 'or',
+    'login.passkey': 'Sign in with a passkey',
+    'login.invalid_credentials': 'Wrong username or password',
+    'login.required': 'Enter your username and password',
+    'login.failed': 'Could not sign in',
+    'login.network': 'Network error. Check your connection and try again',
+    'login.too_many': 'Too many attempts. Try again in {seconds} seconds',
+    'login.too_many_generic': 'Too many attempts. Wait a while and try again',
+    'passkey.err_invalid_state': 'This passkey is already registered on this device',
+    'passkey.err_cancelled': 'The passkey operation was cancelled',
+    'passkey.err_security': 'Passkeys are not configured correctly (check HTTPS and the RP ID)',
+    'passkey.err_generic': 'Could not complete the passkey operation',
+    'passkey.err_unknown': 'This device passkey is not registered. Delete it and register it again',
+    'passkey.err_login': 'Could not sign in with the passkey',
+    'passkey.err_unavailable': 'Passkeys are not available',
+    'passkey.register_exists': 'This passkey is already registered',
+    'passkey.register_failed': 'Could not register the passkey',
+    'security.title': 'Security',
+    'security.account_desc': 'Signed in as',
+    'security.passkeys_heading': 'Passkeys',
+    'security.passkeys_desc': 'Sign in without a password using a registered passkey.',
+    'security.unavailable': 'Passkeys are not configured on the server. Set NOTICORD_ORIGIN and restart.',
+    'security.browser_unsupported': 'This browser does not support passkeys.',
+    'security.passkey_name_label': 'Passkey name (optional)',
+    'security.current_password_label': 'Current password',
+    'security.add_button': 'Add passkey',
+    'security.empty': 'No passkeys registered yet.',
+    'security.created_label': 'Created',
+    'security.last_used_label': 'Last used',
+    'security.never': 'Never',
+    'security.rename': 'Rename',
+    'security.delete': 'Delete',
+    'security.delete_password_label': 'Current password to delete',
+    'security.delete_confirm': 'Delete passkey',
+    'security.cancel': 'Cancel',
+    'security.name_required': 'Enter a passkey name',
+    'security.name_too_long': 'The passkey name is too long',
+    'security.password_required': 'Enter your current password',
+    'security.invalid_password': 'Wrong password',
+    'security.register_failed': 'Could not register the passkey',
+    'security.delete_failed': 'Could not delete the passkey',
+    'security.rename_failed': 'Could not rename the passkey',
+    'security.added': 'Passkey added',
+    'security.deleted': 'Passkey deleted',
+    'security.renamed': 'Passkey renamed',
+    'security.passkey_name_aria': 'Passkey name',
+    'timeline.new_messages': 'New messages',
+    'channel.muted': 'Muted',
   },
   ja: {
     'login.password_ph': 'パスワード',
@@ -148,6 +202,7 @@ const I18N = {
     'settings.sound_label': '通知音',
     'settings.badge_label': '未読バッジ',
     'settings.delete_channel': 'チャンネルを削除',
+    'settings.webhook_heading': 'Webhook URL',
     'settings.webhook_desc': 'このチャンネルに届くDiscord互換URLです。送信元サービスのWebhook先に貼り付けてください。',
     'settings.webhook_name_ph': '用途名 (例: Grafana)',
     'settings.webhook_create': '発行',
@@ -171,8 +226,8 @@ const I18N = {
     'toast.delete_failed': '削除失敗',
     'toast.channel_deleted': 'チャンネルを削除しました',
     'toast.webhook_created': 'Webhookを発行しました',
-    'push.guide_ios_pwa': '📲 iPhone / iPad では、共有メニューの「ホーム画面に追加」で追加し、その<b>アイコンから起動</b>してから通知を有効化してください。Safari のタブでは通知が鳴りません。',
-    'push.guide_ios_old': '📲 この端末では通知に未対応です。iOS 16.4 以上にして、ホーム画面に追加したアイコンから起動してください。',
+    'push.guide_ios_pwa': 'iPhone / iPad では、共有メニューの「ホーム画面に追加」で追加し、その<b>アイコンから起動</b>してから通知を有効化してください。Safari のタブでは通知が鳴りません。',
+    'push.guide_ios_old': 'この端末では通知に未対応です。iOS 16.4 以上にして、ホーム画面に追加したアイコンから起動してください。',
     'push.guide_unsupported': 'このブラウザは Web Push に対応していません。',
     'push.sent': '送信: {sent}/{subs} 件{detail}',
     'push.expired': '失効({status})',
@@ -189,6 +244,59 @@ const I18N = {
     'confirm.delete_channel': '#{name} を削除しますか?\nWebhookと履歴もすべて削除されます。',
     'confirm.delete_webhook': 'このWebhookを削除しますか?',
     'confirm.clear_history': 'このチャンネルの履歴をすべて削除しますか?',
+    'login.lead': '通知を受け取るアカウントにログインしてください。',
+    'login.username_label': 'ユーザー名',
+    'login.password_label': 'パスワード',
+    'login.show_password': '表示',
+    'login.hide_password': '隠す',
+    'login.or': 'または',
+    'login.passkey': 'パスキーでログイン',
+    'login.invalid_credentials': 'ユーザー名またはパスワードが違います',
+    'login.required': 'ユーザー名とパスワードを入力してください',
+    'login.failed': 'ログインに失敗しました',
+    'login.network': '通信に失敗しました。接続を確認してもう一度お試しください',
+    'login.too_many': '試行回数が多すぎます。{seconds}秒後にもう一度お試しください',
+    'login.too_many_generic': '試行回数が多すぎます。しばらく待ってからもう一度お試しください',
+    'passkey.err_invalid_state': 'この端末には既にこのパスキーが登録されています',
+    'passkey.err_cancelled': '操作がキャンセルされました',
+    'passkey.err_security': 'パスキーを使える設定になっていません（HTTPS と RP ID を確認してください）',
+    'passkey.err_generic': 'パスキーの処理に失敗しました',
+    'passkey.err_unknown': 'この端末のパスキーは登録されていません。削除して登録し直してください',
+    'passkey.err_login': 'パスキーでログインできませんでした',
+    'passkey.err_unavailable': 'パスキーは利用できません',
+    'passkey.register_exists': 'このパスキーは既に登録されています',
+    'passkey.register_failed': 'パスキーを登録できませんでした',
+    'security.title': 'セキュリティ',
+    'security.account_desc': 'ログイン中のユーザー',
+    'security.passkeys_heading': 'パスキー',
+    'security.passkeys_desc': '登録したパスキーで、パスワードなしでログインできます。',
+    'security.unavailable': 'パスキーはサーバーで設定されていません。NOTICORD_ORIGIN を設定して再起動してください。',
+    'security.browser_unsupported': 'このブラウザはパスキーに対応していません。',
+    'security.passkey_name_label': 'パスキーの名前（任意）',
+    'security.current_password_label': '現在のパスワード',
+    'security.add_button': 'パスキーを追加',
+    'security.empty': '登録済みのパスキーはありません。',
+    'security.created_label': '作成',
+    'security.last_used_label': '最終利用',
+    'security.never': '未使用',
+    'security.rename': '名前を変更',
+    'security.delete': '削除',
+    'security.delete_password_label': '削除するには現在のパスワードを入力',
+    'security.delete_confirm': 'パスキーを削除',
+    'security.cancel': 'キャンセル',
+    'security.name_required': 'パスキーの名前を入力してください',
+    'security.name_too_long': 'パスキーの名前が長すぎます',
+    'security.password_required': '現在のパスワードを入力してください',
+    'security.invalid_password': 'パスワードが違います',
+    'security.register_failed': 'パスキーを登録できませんでした',
+    'security.delete_failed': 'パスキーを削除できませんでした',
+    'security.rename_failed': 'パスキー名を変更できませんでした',
+    'security.added': 'パスキーを追加しました',
+    'security.deleted': 'パスキーを削除しました',
+    'security.renamed': 'パスキー名を変更しました',
+    'security.passkey_name_aria': 'パスキーの名前',
+    'timeline.new_messages': '新着メッセージ',
+    'channel.muted': 'ミュート',
   },
 };
 
@@ -212,6 +320,7 @@ function applyI18n(lang) {
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = tr(el.getAttribute('data-i18n')); });
   document.querySelectorAll('[data-i18n-ph]').forEach((el) => { el.placeholder = tr(el.getAttribute('data-i18n-ph')); });
   document.querySelectorAll('[data-i18n-title]').forEach((el) => { el.title = tr(el.getAttribute('data-i18n-title')); });
+  document.querySelectorAll('[data-i18n-aria-label]').forEach((el) => { el.setAttribute('aria-label', tr(el.getAttribute('data-i18n-aria-label'))); });
 }
 
 // 日付表示用ロケール(言語に追従)。
@@ -223,6 +332,9 @@ const state = {
   groups: [],      // チャンネルグループ(カテゴリ)
   current: null,   // 選択中チャンネル id
   authRequired: false,
+  username: '',
+  passkeyAvailable: false,
+  relTimer: null,
   unread: {},      // channelId -> 未読件数
   // channelId -> 既読の最大メッセージ id(Discord 風「new messages」仕切り用)。
   lastRead: loadLastRead(),
@@ -242,6 +354,19 @@ function loadLastRead() {
 function saveLastRead() {
   try { localStorage.setItem('lastRead', JSON.stringify(state.lastRead)); } catch (_) {}
 }
+
+// インライン SVG アイコン。絵文字をボタン代わりに使わないため、操作ボタンには
+// アクセシブルな名前(aria-label / title)と組み合わせて使う。
+function iconSvg(inner) {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${inner}</svg>`;
+}
+const ICONS = {
+  grip: iconSvg('<circle cx="9" cy="6" r="1"></circle><circle cx="15" cy="6" r="1"></circle><circle cx="9" cy="12" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="9" cy="18" r="1"></circle><circle cx="15" cy="18" r="1"></circle>'),
+  chevron: iconSvg('<path d="m6 9 6 6 6-6"></path>'),
+  edit: iconSvg('<path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path>'),
+  trash: iconSvg('<path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="m19 6-1 14H6L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path>'),
+  muted: iconSvg('<path d="M11 5 6 9H3v6h3l5 4z"></path><path d="m16 9 5 6"></path><path d="m21 9-5 6"></path>'),
+};
 
 // ---- 汎用 ----
 function toast(msg, ms) {
@@ -390,28 +515,608 @@ function markdown(s) { return markdownInline(String(s)).replace(/\n/g, '<br>'); 
 
 // ---- 画面切り替え ----
 function showLogin() {
-  $('loginScreen').classList.remove('hidden');
+  abortConditionalPasskey();
+  closeModals();
+  disconnectSSE();
+  $('app').classList.remove('drawer-open');
   $('app').classList.add('hidden');
+  $('loginScreen').classList.remove('hidden');
+  $('loginError').textContent = '';
+  updatePasswordToggle();
+  updatePasskeyUi();
+  retryConditionalPasskey().catch(() => {});
 }
 function showApp() {
+  abortConditionalPasskey();
   $('loginScreen').classList.add('hidden');
   $('app').classList.remove('hidden');
+  updateAccountUi();
+  updatePasskeyUi();
 }
 
 // ---- 認証 ----
-async function login() {
-  $('loginError').textContent = '';
-  const res = await fetch('/api/login', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ password: $('password').value }),
-  });
-  if (res.ok) { $('password').value = ''; await init(); }
-  else { $('loginError').textContent = tr('login.wrong'); }
+function setLoginError(msg) {
+  $('loginError').textContent = msg || '';
 }
+
+function retryAfterText(body, res) {
+  const fromBody = body && Number(body.retry_after);
+  const fromHeader = res && res.headers ? Number(res.headers.get('Retry-After')) : NaN;
+  const secs = Number.isFinite(fromBody) && fromBody > 0 ? Math.ceil(fromBody)
+    : (Number.isFinite(fromHeader) && fromHeader > 0 ? Math.ceil(fromHeader) : 0);
+  return secs > 0 ? tr('login.too_many', { seconds: secs }) : tr('login.too_many_generic');
+}
+
+function updatePasswordToggle() {
+  const inp = $('password');
+  const shown = inp && inp.type === 'text';
+  const btn = $('togglePasswordBtn');
+  if (btn) btn.setAttribute('aria-pressed', shown ? 'true' : 'false');
+  const label = $('togglePasswordLabel');
+  if (label) label.textContent = tr(shown ? 'login.hide_password' : 'login.show_password');
+}
+
+function togglePasswordVisibility() {
+  const inp = $('password');
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+  updatePasswordToggle();
+  inp.focus();
+}
+
+async function login(ev) {
+  if (ev) ev.preventDefault();
+  abortConditionalPasskey();
+  const username = $('loginUsername').value.trim();
+  const password = $('password').value;
+  if (!username || !password) {
+    setLoginError(tr('login.required'));
+    return;
+  }
+  setLoginError('');
+  const btn = $('loginBtn');
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    if (res.ok) {
+      $('password').value = '';
+      await init();
+      return;
+    }
+    let body = {};
+    try { body = await res.json(); } catch (_) {}
+    if (res.status === 429) setLoginError(retryAfterText(body, res));
+    else if (res.status === 401 || body.error === 'invalid_credentials') setLoginError(tr('login.invalid_credentials'));
+    else setLoginError(tr('login.failed'));
+  } catch (_) {
+    setLoginError(tr('login.network'));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function logout() {
-  disconnectSSE(); // 認証切れ後に繋ぎっぱなしにしない
-  await api('/api/logout', { method: 'POST' });
+  abortConditionalPasskey();
+  disconnectSSE();
+  try {
+    await fetch('/api/logout', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+    });
+  } catch (_) { /* 画面は必ずログインへ戻す */ }
+  state.current = null;
+  state.channels = [];
+  state.groups = [];
+  state.username = '';
+  $('password').value = '';
+  $('loginUsername').value = '';
+  $('password').type = 'password';
+  updatePasswordToggle();
   showLogin();
+}
+
+// ---- パスキー(WebAuthn)クライアント ----
+const passkeyState = {
+  rpId: '',
+  userHandle: '',
+  passkeys: [],
+};
+
+let conditionalAbort = null;
+let conditionalSeq = 0;
+
+function passkeySupported() {
+  return typeof window.PublicKeyCredential !== 'undefined' &&
+    !!(navigator.credentials && navigator.credentials.create && navigator.credentials.get);
+}
+
+function b64urlToBuffer(value) {
+  const s = String(value || '');
+  const pad = '='.repeat((4 - (s.length % 4)) % 4);
+  const b64 = (s + pad).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(b64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out.buffer;
+}
+
+function bufferToB64url(buf) {
+  const bytes = new Uint8Array(buf);
+  let raw = '';
+  for (let i = 0; i < bytes.length; i++) raw += String.fromCharCode(bytes[i]);
+  return btoa(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+// parseCreationOptions / parseRequestOptions はブラウザ標準の変換を使い、
+// 無い環境だけ自前の base64url 変換へフォールバックする。サーバーが返した
+// publicKey(RP ID を含む)をそのまま使い、ホスト名から RP ID を推測しない。
+function parseCreationOptions(publicKey) {
+  if (typeof PublicKeyCredential.parseCreationOptionsFromJSON === 'function') {
+    return PublicKeyCredential.parseCreationOptionsFromJSON(publicKey);
+  }
+  const out = { ...publicKey };
+  out.challenge = b64urlToBuffer(publicKey.challenge);
+  if (publicKey.user) out.user = { ...publicKey.user, id: b64urlToBuffer(publicKey.user.id) };
+  if (Array.isArray(publicKey.excludeCredentials)) {
+    out.excludeCredentials = publicKey.excludeCredentials.map((c) => ({ ...c, id: b64urlToBuffer(c.id) }));
+  }
+  return out;
+}
+
+function parseRequestOptions(publicKey) {
+  if (typeof PublicKeyCredential.parseRequestOptionsFromJSON === 'function') {
+    return PublicKeyCredential.parseRequestOptionsFromJSON(publicKey);
+  }
+  const out = { ...publicKey };
+  out.challenge = b64urlToBuffer(publicKey.challenge);
+  if (Array.isArray(publicKey.allowCredentials)) {
+    out.allowCredentials = publicKey.allowCredentials.map((c) => ({ ...c, id: b64urlToBuffer(c.id) }));
+  }
+  return out;
+}
+
+function credentialToJSON(cred) {
+  if (typeof cred.toJSON === 'function') return cred.toJSON();
+  const response = cred.response || {};
+  const out = {
+    id: cred.id,
+    rawId: bufferToB64url(cred.rawId),
+    type: cred.type || 'public-key',
+    clientExtensionResults: typeof cred.getClientExtensionResults === 'function'
+      ? cred.getClientExtensionResults() : {},
+    response: {},
+  };
+  if (cred.authenticatorAttachment) out.authenticatorAttachment = cred.authenticatorAttachment;
+  if (response.attestationObject) {
+    out.response.clientDataJSON = bufferToB64url(response.clientDataJSON);
+    out.response.attestationObject = bufferToB64url(response.attestationObject);
+    if (typeof response.getTransports === 'function') out.response.transports = response.getTransports();
+  } else {
+    out.response.clientDataJSON = bufferToB64url(response.clientDataJSON);
+    out.response.authenticatorData = bufferToB64url(response.authenticatorData);
+    out.response.signature = bufferToB64url(response.signature);
+    if (response.userHandle) out.response.userHandle = bufferToB64url(response.userHandle);
+  }
+  return out;
+}
+
+function passkeyErrorKey(err) {
+  const name = err && err.name;
+  if (name === 'InvalidStateError') return 'passkey.err_invalid_state';
+  if (name === 'NotAllowedError' || name === 'AbortError') return 'passkey.err_cancelled';
+  if (name === 'SecurityError') return 'passkey.err_security';
+  return 'passkey.err_generic';
+}
+
+// Signal API は対応ブラウザでのみ呼び、失敗しても画面操作を止めない。
+function signalUnknownCredential(rpId, credentialId) {
+  try {
+    const pk = window.PublicKeyCredential;
+    if (!pk || typeof pk.signalUnknownCredential !== 'function' || !rpId || !credentialId) return;
+    const p = pk.signalUnknownCredential({ rpId, credentialId });
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch (_) { /* 非対応・失敗は無視 */ }
+}
+
+function signalAllAcceptedCredentials(rpId, userId, allAcceptedCredentialIds) {
+  try {
+    const pk = window.PublicKeyCredential;
+    if (!pk || typeof pk.signalAllAcceptedCredentials !== 'function' || !rpId || !userId) return;
+    const p = pk.signalAllAcceptedCredentials({
+      rpId, userId, allAcceptedCredentialIds: Array.isArray(allAcceptedCredentialIds) ? allAcceptedCredentialIds : [],
+    });
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch (_) { /* 非対応・失敗は無視 */ }
+}
+
+function updatePasskeyUi() {
+  const canUse = state.passkeyAvailable && passkeySupported();
+  const btn = $('passkeyLoginBtn');
+  const divider = $('loginDivider');
+  if (btn) btn.classList.toggle('hidden', !canUse);
+  if (divider) divider.classList.toggle('hidden', !canUse);
+}
+
+function updateAccountUi() {
+  const name = state.username || '';
+  const cur = $('currentUsername');
+  if (cur) cur.textContent = name;
+  const sec = $('securityUsername');
+  if (sec) sec.textContent = name;
+}
+
+function abortConditionalPasskey() {
+  conditionalSeq++;
+  if (conditionalAbort) {
+    try { conditionalAbort.abort(); } catch (_) {}
+    conditionalAbort = null;
+  }
+}
+
+// retryConditionalPasskey はログイン画面を表示したときに conditional mediation
+// (autofill)を開始する。ブラウザ非対応・キャンセル時は静かに何もしない。
+async function retryConditionalPasskey() {
+  if (!state.passkeyAvailable || !passkeySupported()) return;
+  if (typeof PublicKeyCredential.isConditionalMediationAvailable !== 'function') return;
+  let available = false;
+  try { available = await PublicKeyCredential.isConditionalMediationAvailable(); } catch (_) { return; }
+  if (!available) return;
+  if ($('loginScreen').classList.contains('hidden')) return;
+  const seq = ++conditionalSeq;
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  conditionalAbort = ctrl;
+  let res;
+  try {
+    res = await fetch('/api/passkeys/login/options', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+  } catch (_) { return; }
+  if (seq !== conditionalSeq || !res.ok) return;
+  let data;
+  try { data = await res.json(); } catch (_) { return; }
+  if (!data || !data.publicKey) return;
+  let opts;
+  try { opts = parseRequestOptions(data.publicKey); } catch (_) { return; }
+  if (seq !== conditionalSeq) return;
+  let cred;
+  try {
+    const req = { publicKey: opts, mediation: 'conditional' };
+    if (ctrl) req.signal = ctrl.signal;
+    cred = await navigator.credentials.get(req);
+  } catch (_) { return; } // キャンセル・中断は静かに戻す
+  if (!cred || seq !== conditionalSeq) return;
+  conditionalAbort = null;
+  await finishPasskeyLogin(cred, false);
+}
+
+async function finishPasskeyLogin(cred, showErrors) {
+  let credJSON;
+  try { credJSON = credentialToJSON(cred); } catch (_) {
+    if (showErrors) setLoginError(tr('passkey.err_generic'));
+    return;
+  }
+  let res;
+  try {
+    res = await fetch('/api/passkeys/login/verify', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(credJSON),
+    });
+  } catch (_) {
+    if (showErrors) setLoginError(tr('login.network'));
+    return;
+  }
+  if (res.ok) {
+    $('password').value = '';
+    await init();
+    return;
+  }
+  let body = {};
+  try { body = await res.json(); } catch (_) {}
+  if (res.status === 404 && body.error === 'unknown_credential') {
+    signalUnknownCredential(body.rp_id, body.credential_id);
+    if (showErrors) setLoginError(tr('passkey.err_unknown'));
+    return;
+  }
+  if (res.status === 429) {
+    if (showErrors) setLoginError(retryAfterText(body, res));
+    return;
+  }
+  if (showErrors) setLoginError(tr('passkey.err_login'));
+}
+
+async function loginWithPasskey() {
+  abortConditionalPasskey();
+  setLoginError('');
+  if (!state.passkeyAvailable) { setLoginError(tr('passkey.err_unavailable')); return; }
+  if (!passkeySupported()) { setLoginError(tr('passkey.err_generic')); return; }
+  const btn = $('passkeyLoginBtn');
+  btn.disabled = true;
+  try {
+    let res;
+    try {
+      res = await fetch('/api/passkeys/login/options', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+    } catch (_) { setLoginError(tr('login.network')); return; }
+    if (!res.ok) {
+      setLoginError(res.status === 503 ? tr('passkey.err_unavailable') : tr('passkey.err_login'));
+      return;
+    }
+    let data;
+    try { data = await res.json(); } catch (_) { setLoginError(tr('passkey.err_login')); return; }
+    if (!data || !data.publicKey) { setLoginError(tr('passkey.err_login')); return; }
+    let cred;
+    try {
+      const opts = parseRequestOptions(data.publicKey);
+      cred = await navigator.credentials.get({ publicKey: opts });
+    } catch (err) {
+      const name = err && err.name;
+      if (name === 'SecurityError') setLoginError(tr('passkey.err_security'));
+      else if (name === 'NotAllowedError' || name === 'AbortError') setLoginError(tr('passkey.err_cancelled'));
+      else setLoginError(tr(passkeyErrorKey(err)));
+      return;
+    }
+    if (!cred) { setLoginError(tr('passkey.err_generic')); return; }
+    await finishPasskeyLogin(cred, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ---- セキュリティ設定(パスキー管理) ----
+function showSecurityError(msg) {
+  $('securityError').textContent = msg || '';
+}
+
+async function openSecurity() {
+  showSecurityError('');
+  $('newPasskeyPassword').value = '';
+  updateAccountUi();
+  openModal('securityModal');
+  await loadPasskeys();
+}
+
+async function loadPasskeys() {
+  const list = $('passkeyList');
+  const unavailable = $('passkeyUnavailable');
+  const unsupported = $('passkeyBrowserUnsupported');
+  unavailable.classList.add('hidden');
+  unsupported.classList.toggle('hidden', passkeySupported());
+  let res;
+  try {
+    res = await api('/api/passkeys');
+  } catch (_) { return; }
+  if (res.status === 503) {
+    state.passkeyAvailable = false;
+    unavailable.classList.remove('hidden');
+    list.innerHTML = '';
+    passkeyState.passkeys = [];
+    $('addPasskeyBtn').disabled = true;
+    return;
+  }
+  if (!res.ok) {
+    showSecurityError(tr('security.delete_failed'));
+    $('addPasskeyBtn').disabled = true;
+    return;
+  }
+  let data;
+  try { data = await res.json(); } catch (_) { showSecurityError(tr('security.delete_failed')); return; }
+  passkeyState.rpId = data.rpId || '';
+  passkeyState.userHandle = data.userHandle || '';
+  passkeyState.passkeys = Array.isArray(data.passkeys) ? data.passkeys : [];
+  state.passkeyAvailable = true;
+  unavailable.classList.add('hidden');
+  $('addPasskeyBtn').disabled = !passkeySupported();
+  renderPasskeyList();
+}
+
+function renderPasskeyList() {
+  const list = $('passkeyList');
+  list.innerHTML = '';
+  if (!passkeyState.passkeys.length) {
+    const li = document.createElement('li');
+    li.className = 'passkey-empty';
+    li.textContent = tr('security.empty');
+    list.appendChild(li);
+    return;
+  }
+  for (const p of passkeyState.passkeys) list.appendChild(passkeyItem(p));
+}
+
+function passkeyItem(p) {
+  const li = document.createElement('li');
+  li.className = 'passkey-item';
+
+  const row = document.createElement('div');
+  row.className = 'passkey-row';
+  const nameInput = document.createElement('input');
+  nameInput.type = 'text';
+  nameInput.maxLength = 100;
+  nameInput.value = p.name || '';
+  nameInput.setAttribute('aria-label', tr('security.passkey_name_aria'));
+  const renameBtn = document.createElement('button');
+  renameBtn.type = 'button';
+  renameBtn.className = 'secondary';
+  renameBtn.textContent = tr('security.rename');
+  const deleteBtn = document.createElement('button');
+  deleteBtn.type = 'button';
+  deleteBtn.className = 'danger';
+  deleteBtn.textContent = tr('security.delete');
+  row.append(nameInput, renameBtn, deleteBtn);
+
+  const meta = document.createElement('div');
+  meta.className = 'passkey-meta';
+  const created = document.createElement('span');
+  created.textContent = `${tr('security.created_label')}: ${fmtTime(p.created_at)}`;
+  const last = document.createElement('span');
+  last.textContent = `${tr('security.last_used_label')}: ${p.last_used_at ? fmtTime(p.last_used_at) : tr('security.never')}`;
+  meta.append(created, last);
+
+  const delPanel = document.createElement('div');
+  delPanel.className = 'passkey-delete hidden';
+  const pwId = 'del-pw-' + String(p.id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const label = document.createElement('label');
+  label.className = 'field-label';
+  label.setAttribute('for', pwId);
+  label.textContent = tr('security.delete_password_label');
+  const pw = document.createElement('input');
+  pw.type = 'password';
+  pw.id = pwId;
+  pw.autocomplete = 'current-password';
+  const err = document.createElement('p');
+  err.className = 'error-text';
+  const actions = document.createElement('div');
+  actions.className = 'row wrap mt-8';
+  const confirmBtn = document.createElement('button');
+  confirmBtn.type = 'button';
+  confirmBtn.className = 'danger';
+  confirmBtn.textContent = tr('security.delete_confirm');
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'ghost';
+  cancelBtn.textContent = tr('security.cancel');
+  actions.append(confirmBtn, cancelBtn);
+  delPanel.append(label, pw, err, actions);
+
+  renameBtn.onclick = () => renamePasskey(p.id, nameInput.value);
+  deleteBtn.onclick = () => {
+    delPanel.classList.remove('hidden');
+    pw.focus();
+  };
+  cancelBtn.onclick = () => {
+    delPanel.classList.add('hidden');
+    pw.value = '';
+    err.textContent = '';
+  };
+  confirmBtn.onclick = () => deletePasskey(p.id, pw.value, err, confirmBtn);
+
+  li.append(row, meta, delPanel);
+  return li;
+}
+
+async function renamePasskey(id, rawName) {
+  const name = String(rawName || '').trim();
+  if (!name) { showSecurityError(tr('security.name_required')); return; }
+  showSecurityError('');
+  let res;
+  try {
+    res = await api('/api/passkeys/' + encodeURIComponent(id), {
+      method: 'PATCH', body: JSON.stringify({ name }),
+    });
+  } catch (_) { return; }
+  if (!res.ok) {
+    let body = {};
+    try { body = await res.json(); } catch (_) {}
+    if (body.error === 'name_required') showSecurityError(tr('security.name_required'));
+    else if (body.error === 'name_too_long') showSecurityError(tr('security.name_too_long'));
+    else showSecurityError(tr('security.rename_failed'));
+    return;
+  }
+  await loadPasskeys();
+  toast(tr('security.renamed'));
+}
+
+async function deletePasskey(id, password, errEl, btn) {
+  errEl.textContent = '';
+  if (!password) { errEl.textContent = tr('security.password_required'); return; }
+  btn.disabled = true;
+  let res;
+  try {
+    res = await api('/api/passkeys/' + encodeURIComponent(id), {
+      method: 'DELETE', body: JSON.stringify({ password }),
+    });
+  } catch (_) { btn.disabled = false; return; }
+  if (!res.ok) {
+    btn.disabled = false;
+    if (res.status === 403) errEl.textContent = tr('security.invalid_password');
+    else if (res.status === 503) { await loadPasskeys(); }
+    else if (res.status === 404) { errEl.textContent = tr('security.delete_failed'); await loadPasskeys(); }
+    else errEl.textContent = tr('security.delete_failed');
+    return;
+  }
+  await loadPasskeys();
+  if (state.passkeyAvailable) {
+    signalAllAcceptedCredentials(
+      passkeyState.rpId,
+      passkeyState.userHandle,
+      passkeyState.passkeys.map((p) => p.credential_id).filter(Boolean),
+    );
+  }
+  toast(tr('security.deleted'));
+}
+
+async function addPasskey() {
+  showSecurityError('');
+  const password = $('newPasskeyPassword').value;
+  const name = $('newPasskeyName').value.trim();
+  if (!password) { showSecurityError(tr('security.password_required')); return; }
+  if (!passkeySupported()) { showSecurityError(tr('security.browser_unsupported')); return; }
+  const btn = $('addPasskeyBtn');
+  btn.disabled = true;
+  try {
+    const res = await api('/api/passkeys/register/options', {
+      method: 'POST', body: JSON.stringify({ password, name }),
+    });
+    if (res.status === 503) {
+      $('passkeyUnavailable').classList.remove('hidden');
+      return;
+    }
+    if (res.status === 403) { showSecurityError(tr('security.invalid_password')); return; }
+    if (!res.ok) { showSecurityError(tr('security.register_failed')); return; }
+    let data;
+    try { data = await res.json(); } catch (_) { showSecurityError(tr('security.register_failed')); return; }
+    if (!data || !data.publicKey) { showSecurityError(tr('security.register_failed')); return; }
+    // RP ID はサーバーが返した options の rp.id を使う(ホスト名から推測しない)。
+    const rpId = data.publicKey.rp && data.publicKey.rp.id ? data.publicKey.rp.id : '';
+    let cred;
+    try {
+      const opts = parseCreationOptions(data.publicKey);
+      cred = await navigator.credentials.create({ publicKey: opts });
+    } catch (err) {
+      showSecurityError(tr(passkeyErrorKey(err)));
+      return;
+    }
+    if (!cred) { showSecurityError(tr('passkey.err_generic')); return; }
+    let credJSON;
+    try { credJSON = credentialToJSON(cred); } catch (_) { showSecurityError(tr('passkey.err_generic')); return; }
+    const credId = credJSON.id || (cred.rawId ? bufferToB64url(cred.rawId) : '');
+    let verify;
+    try {
+      verify = await api('/api/passkeys/register/verify', {
+        method: 'POST', body: JSON.stringify(credJSON),
+      });
+    } catch (_) { showSecurityError(tr('login.network')); return; }
+    if (!verify.ok) {
+      if (verify.status === 400) {
+        // サーバー検証に失敗した credential だけを端末側へ不明として通知する。
+        signalUnknownCredential(rpId, credId);
+        showSecurityError(tr('passkey.register_failed'));
+      } else if (verify.status === 409) {
+        showSecurityError(tr('passkey.register_exists'));
+      } else if (verify.status === 503) {
+        $('passkeyUnavailable').classList.remove('hidden');
+        showSecurityError(tr('security.unavailable'));
+      } else {
+        showSecurityError(tr('security.register_failed'));
+      }
+      return;
+    }
+    $('newPasskeyName').value = '';
+    $('newPasskeyPassword').value = '';
+    await loadPasskeys();
+    toast(tr('security.added'));
+  } catch (_) {
+    showSecurityError(tr('login.network'));
+  } finally {
+    if (state.passkeyAvailable && passkeySupported()) btn.disabled = false;
+  }
 }
 
 // ---- 通知(Web Push) ----
@@ -584,15 +1289,22 @@ function channelItem(c) {
   div.className = 'channel-item' + (c.id === state.current ? ' active' : '') + (c.notify ? '' : ' muted');
   div.draggable = true;
   div.dataset.id = c.id;
+  div.tabIndex = 0;
+  div.setAttribute('role', 'button');
+  if (c.id === state.current) div.setAttribute('aria-current', 'true');
   const n = state.unread[c.id] || 0;
   // 未読バッジは badge=ON のときだけ表示する(Discord のミュート相当)。
   const badge = (c.badge && n > 0) ? `<span class="badge">${n > 99 ? '99+' : n}</span>` : '';
-  const mute = c.notify ? '' : '<span class="mute-ico">🔕</span>';
+  const mute = c.notify ? '' : `<span class="mute-ico" role="img" title="${escapeAttr(tr('channel.muted'))}" aria-label="${escapeAttr(tr('channel.muted'))}">${ICONS.muted}</span>`;
   div.innerHTML = `
-    <span class="grip" title="${escapeAttr(tr('grip.title'))}">⠿</span>
+    <span class="grip" title="${escapeAttr(tr('grip.title'))}" aria-hidden="true">${ICONS.grip}</span>
     <span class="hash">#</span>
     <span class="cname">${escapeHtml(c.name)}</span>${badge}${mute}`;
-  div.onclick = () => { selectChannel(c.id); $('app').classList.remove('drawer-open'); };
+  const open = () => { selectChannel(c.id); $('app').classList.remove('drawer-open'); };
+  div.onclick = open;
+  div.onkeydown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+  };
   wireChannelDrag(div);
   return div;
 }
@@ -623,15 +1335,22 @@ function renderChannelList() {
     head.className = 'group-head' + (g.collapsed ? ' collapsed' : '');
     head.dataset.gid = g.id;
     head.draggable = true;
+    head.tabIndex = 0;
+    head.setAttribute('role', 'button');
+    head.setAttribute('aria-expanded', g.collapsed ? 'false' : 'true');
     head.innerHTML = `
-      <span class="chevron">▾</span>
-      <span class="ghandle" title="${escapeAttr(tr('grip.title'))}">⠿</span>
+      <span class="chevron" aria-hidden="true">${ICONS.chevron}</span>
+      <span class="ghandle" title="${escapeAttr(tr('grip.title'))}" aria-hidden="true">${ICONS.grip}</span>
       <span class="gname">${escapeHtml(g.name)}</span>${gBadge}
-      <button class="gmenu grename" title="${escapeAttr(tr('group.rename_prompt'))}">✎</button>
-      <button class="gmenu gdelete" title="${escapeAttr(tr('common.delete'))}">🗑</button>`;
+      <button type="button" class="gmenu grename" title="${escapeAttr(tr('group.rename_prompt'))}" aria-label="${escapeAttr(tr('group.rename_prompt'))}">${ICONS.edit}</button>
+      <button type="button" class="gmenu gdelete" title="${escapeAttr(tr('common.delete'))}" aria-label="${escapeAttr(tr('common.delete'))}">${ICONS.trash}</button>`;
     head.onclick = (e) => {
       if (e.target.closest('.gmenu') || e.target.closest('.ghandle')) return;
       toggleGroupCollapse(g);
+    };
+    head.onkeydown = (e) => {
+      if (e.target.closest('.gmenu') || e.target.closest('.ghandle')) return;
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleGroupCollapse(g); }
     };
     head.querySelector('.grename').onclick = (e) => { e.stopPropagation(); renameGroup(g); };
     head.querySelector('.gdelete').onclick = (e) => { e.stopPropagation(); deleteGroup(g); };
@@ -852,7 +1571,7 @@ function newDivider() {
   const d = document.createElement('div');
   d.className = 'new-divider';
   d.id = 'newDivider';
-  d.textContent = 'new messages';
+  d.textContent = tr('timeline.new_messages');
   return d;
 }
 
@@ -924,10 +1643,9 @@ function onLiveUpdate(m) {
   if (!old) return;
   const row = renderMessage(m);
   old.replaceWith(row);
-  // 編集箇所が分かるよう一瞬ハイライト(CSS 非依存)。
-  row.style.transition = 'background-color 1.2s ease';
-  row.style.backgroundColor = 'rgba(88,101,242,0.18)';
-  requestAnimationFrame(() => { row.style.backgroundColor = ''; });
+  // 編集箇所が分かるよう一瞬ハイライトする。
+  row.classList.add('updated');
+  setTimeout(() => row.classList.remove('updated'), 1200);
 }
 
 // onLiveDelete は削除を現在のタイムラインから取り除く。
@@ -964,7 +1682,7 @@ function renderMessage(m) {
       <div class="meta">
         <span class="author">${escapeHtml(name)}</span>
         <span class="time">${fmtTime(m.created_at)}</span>
-        <button class="ghost del" data-del="${m.id}" title="${escapeAttr(tr('msg.delete'))}" style="padding:0 8px">×</button>
+        <button type="button" class="ghost del" data-del="${m.id}" title="${escapeAttr(tr('msg.delete'))}" aria-label="${escapeAttr(tr('msg.delete'))}">${ICONS.trash}</button>
       </div>
       ${text}${embedHtml}${attachmentsHtml}
     </div>`;
@@ -995,7 +1713,7 @@ function renderAttachments(attachments) {
     const description = typeof a.description === 'string' && a.description ? ` — ${a.description}` : '';
     const caption = `${escapeHtml(name)}${escapeHtml(description)}${a.size != null ? ` (${escapeHtml(formatBytes(a.size))})` : ''}`;
     const url = attachmentUrl(a);
-    if (!url) return `<div class="attachment-fallback">🖼 ${caption}</div>`;
+    if (!url) return `<div class="attachment-fallback">${caption}</div>`;
     return `<figure class="attachment"><a href="${escapeAttr(url)}" target="_blank" rel="noopener"><img class="attachment-image" loading="lazy" src="${escapeAttr(url)}" alt="${escapeAttr(name)}"></a><figcaption>${caption}<span class="attachment-failed hidden"> (image failed to load)</span></figcaption></figure>`;
   }).join('');
   return out ? `<div class="attachments">${out}</div>` : '';
@@ -1005,7 +1723,7 @@ function renderAttachments(attachments) {
 function renderEmbed(e, attachments = []) {
   if (!e || typeof e !== 'object') return '';
   const color = typeof e.color === 'number' && e.color > 0
-    ? '#' + e.color.toString(16).padStart(6, '0') : '#4f545c';
+    ? '#' + e.color.toString(16).padStart(6, '0') : '#C4BBA9';
   let inner = '';
 
   if (e.author && e.author.name) {
@@ -1053,7 +1771,7 @@ function renderEmbed(e, attachments = []) {
   }
   const body = thumb
     ? `<div class="embed-grid"><div class="embed-main">${inner}</div>${thumb}</div>` : inner;
-  return `<div class="embed" style="border-left-color:${color}">${body}</div>`;
+  return `<div class="embed" style="--embed-color:${color}">${body}</div>`;
 }
 
 // ---- チャンネル設定モーダル ----
@@ -1143,11 +1861,17 @@ async function clearMessages() {
 }
 
 // ---- モーダル ----
-function openModal(id) { $(id).classList.remove('hidden'); }
+function openModal(id) {
+  const el = $(id);
+  el.classList.remove('hidden');
+  const target = el.querySelector('input:not([type=hidden]), select, textarea, button');
+  if (target) setTimeout(() => target.focus(), 0);
+}
 function closeModals() {
   $('addChannelModal').classList.add('hidden');
   $('settingsModal').classList.add('hidden');
   $('createdModal').classList.add('hidden');
+  $('securityModal').classList.add('hidden');
   $('notifSheet').classList.add('hidden');
 }
 
@@ -1276,8 +2000,13 @@ function toggleSound() {
 async function init() {
   const me = await (await fetch('/api/me', { credentials: 'same-origin' })).json();
   applyI18n(me.lang);   // 静的 DOM を訳す。ログイン画面表示より前に確定させる。
+  updatePasswordToggle();
   applySoundUI();       // wire() 時点では言語未確定なので、ここで訳語の title に直す。
   state.authRequired = me.auth_required;
+  state.username = me.username || '';
+  state.passkeyAvailable = !!me.passkey_available;
+  updateAccountUi();
+  updatePasskeyUi();
   if (me.auth_required && !me.authed) { showLogin(); return; }
   showApp();
   if (me.auth_required) $('logoutBtn').classList.remove('hidden');
@@ -1287,13 +2016,16 @@ async function init() {
   const c = new URL(location.href).searchParams.get('c');
   await loadChannels(c || null);
   connectSSE(); // 開いている画面へのリアルタイム配信を開始
-  setInterval(tickRelativeTimestamps, 30000); // <t:..:R> の相対表記を更新し続ける
+  if (!state.relTimer) state.relTimer = setInterval(tickRelativeTimestamps, 30000); // <t:..:R> を更新し続ける
 }
 
 function wire() {
-  $('loginBtn').onclick = login;
-  $('password').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
+  $('loginForm').addEventListener('submit', login);
+  $('togglePasswordBtn').onclick = togglePasswordVisibility;
+  $('passkeyLoginBtn').onclick = loginWithPasskey;
   $('logoutBtn').onclick = logout;
+  $('securityBtn').onclick = openSecurity;
+  $('addPasskeyBtn').onclick = addPasskey;
 
   $('notifSettingsBtn').onclick = () => { refreshNotifStatus(); openModal('notifSheet'); };
   $('enableBtn').onclick = enableNotifications;
@@ -1326,6 +2058,12 @@ function wire() {
   document.querySelectorAll('[data-close-modal]').forEach((b) => { b.onclick = closeModals; });
   document.querySelectorAll('.modal-bg').forEach((bg) => {
     bg.addEventListener('click', (e) => { if (e.target === bg) closeModals(); });
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeModals();
+      $('app').classList.remove('drawer-open');
+    }
   });
 
   // 通知クリックで開いたとき: チャンネル切替 + 履歴更新

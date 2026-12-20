@@ -22,8 +22,13 @@ func newMediaServer(t *testing.T) (*server, http.Handler) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	s := &server{db: d, cfg: config.Admin{}, sessions: map[string]bool{}}
-	return s, s.routes(http.NotFoundHandler())
+	s := &server{db: d, cfg: config.Admin{}}
+	cookie, _ := createTestSession(t, d)
+	base := s.routes(http.NotFoundHandler())
+	mux := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		base.ServeHTTP(w, requestWithCookie(r, cookie))
+	})
+	return s, mux
 }
 
 // allowLocalUpstream は取得クライアントをガード無しのものに差し替える。
