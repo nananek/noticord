@@ -132,9 +132,19 @@ The old plaintext `NOTICORD_ADMIN_PASSWORD` and the no-auth mode are removed. If
 
 1. Issue a second Tailscale auth key and add `TS_AUTHKEY_WEBHOOK` to `.env`.
 2. Change `NOTICORD_PUBLIC_URL` to the new Webhook node URL (`https://noticord-webhook.<your-tailnet>.ts.net`).
-3. Remove `TUNNEL_TOKEN` from `.env`; the Cloudflare Tunnel and its Public Hostname configuration are no longer needed.
+3. If you no longer use cloudflared, remove `TUNNEL_TOKEN` from `.env`. To keep it running alongside, leave it in place and add `--profile cloudflared` when starting in step 4.
 4. Update the Webhook target URL configured in sending services to the new host, then restart with
    `docker compose up -d --build`. Existing tokens stay valid.
+
+#### Running cloudflared alongside (optional)
+
+By default, Webhooks are only accepted from inside the tailnet. If you also want to accept them on a public URL, cloudflared can run alongside. Set `TUNNEL_TOKEN` in `.env`, configure the Public Hostname in the Zero Trust dashboard with Type "Unix Socket" and URL `/run/noticord/ingest.sock`, then start with:
+
+```bash
+docker compose --profile cloudflared up -d --build
+```
+
+cloudflared only starts when the profile is enabled. Requests from the tailnet and from the public URL reach the same ingest UDS. The admin screen is not exposed publicly.
 
 #### Register a passkey
 

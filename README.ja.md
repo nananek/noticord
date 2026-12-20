@@ -131,8 +131,18 @@ go run ./cmd/admin hash-password
 
 1. Tailscale の認証キーをもう1つ発行し、`.env` に `TS_AUTHKEY_WEBHOOK` を追加する
 2. `NOTICORD_PUBLIC_URL` を新しい Webhook ノードの URL(`https://noticord-webhook.<your-tailnet>.ts.net`)へ変更する
-3. `.env` から `TUNNEL_TOKEN` を削除する。Cloudflare Tunnel と Public Hostname の設定は不要になる
+3. cloudflared を使わない場合は、`.env` から `TUNNEL_TOKEN` を削除してよい。並立させたい場合は残したまま、手順4の起動に `--profile cloudflared` を付ける
 4. 送信元サービスに設定している Webhook の送信先 URL を新しいホストへ更新し、`docker compose up -d --build` で起動し直す。既存のトークンはそのまま使える
+
+#### cloudflared との並立(任意)
+
+既定の構成では Webhook は tailnet 内からだけ受け付けます。公開 URL からも受けたい場合は、cloudflared を並立できます。`.env` に `TUNNEL_TOKEN` を設定し、Zero Trust ダッシュボードで Public Hostname の Type を「Unix Socket」、URL を `/run/noticord/ingest.sock` に設定したうえで、次のように起動します。
+
+```bash
+docker compose --profile cloudflared up -d --build
+```
+
+cloudflared は profile を付けたときだけ起動します。tailnet 経由と公開 URL 経由のどちらから届いても、同じ ingest UDS で受け付けます。管理画面は公開されません。
 
 #### パスキーの登録
 
