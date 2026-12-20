@@ -149,6 +149,26 @@ const I18N = {
     'security.deleted': 'Passkey deleted',
     'security.renamed': 'Passkey renamed',
     'security.passkey_name_aria': 'Passkey name',
+    'security.bot_heading': 'Bot',
+    'security.bot_desc': 'Discord-compatible Bot API and Gateway. Set the base URL and Bot token in your Bot library or AI client.',
+    'security.bot_token_label': 'Bot token',
+    'security.bot_token_issue': 'Issue token',
+    'security.bot_token_reissue': 'Reissue token',
+    'security.bot_token_revoke': 'Revoke token',
+    'security.bot_token_none': 'No token issued',
+    'security.bot_token_issued': 'Token issued',
+    'security.bot_token_issued_at': 'Issued',
+    'security.bot_token_once': 'This token is shown only once. Copy it now.',
+    'security.bot_token_revoked': 'Token revoked',
+    'security.bot_token_failed': 'Could not update the Bot token',
+    'security.bot_confirm_reissue': 'Reissue the token? The old token stops working.',
+    'security.bot_confirm_revoke': 'Revoke the token? The Bot will stop working.',
+    'security.bot_base_url': 'Base URL',
+    'security.bot_application_id': 'Application ID',
+    'security.bot_guild_id': 'Guild ID',
+    'security.bot_gateway_url': 'Gateway URL',
+    'msg.bot_disconnected': 'Bot is not connected',
+    'msg.interact_failed': 'Could not send the interaction',
     'timeline.new_messages': 'New messages',
     'channel.muted': 'Muted',
   },
@@ -295,6 +315,26 @@ const I18N = {
     'security.deleted': 'パスキーを削除しました',
     'security.renamed': 'パスキー名を変更しました',
     'security.passkey_name_aria': 'パスキーの名前',
+    'security.bot_heading': 'Bot',
+    'security.bot_desc': 'Discord 互換の Bot API と Gateway です。Bot ライブラリや AI クライアントには base URL と Bot トークンを設定します。',
+    'security.bot_token_label': 'Bot トークン',
+    'security.bot_token_issue': 'トークンを発行',
+    'security.bot_token_reissue': 'トークンを再発行',
+    'security.bot_token_revoke': 'トークンを失効',
+    'security.bot_token_none': 'トークンは未発行です',
+    'security.bot_token_issued': 'トークン発行済み',
+    'security.bot_token_issued_at': '発行日時',
+    'security.bot_token_once': 'このトークンは一度だけ表示されます。今すぐコピーしてください。',
+    'security.bot_token_revoked': 'トークンを失効しました',
+    'security.bot_token_failed': 'Bot トークンを更新できませんでした',
+    'security.bot_confirm_reissue': 'トークンを再発行しますか？旧トークンは使えなくなります。',
+    'security.bot_confirm_revoke': 'トークンを失効しますか？Bot は接続できなくなります。',
+    'security.bot_base_url': 'Base URL',
+    'security.bot_application_id': 'Application ID',
+    'security.bot_guild_id': 'Guild ID',
+    'security.bot_gateway_url': 'Gateway URL',
+    'msg.bot_disconnected': 'Bot が接続していません',
+    'msg.interact_failed': '操作を送信できませんでした',
     'timeline.new_messages': '新着メッセージ',
     'channel.muted': 'ミュート',
   },
@@ -878,9 +918,10 @@ function showSecurityError(msg) {
 async function openSecurity() {
   showSecurityError('');
   $('newPasskeyPassword').value = '';
+  $('botTokenOnce').classList.add('hidden');
   updateAccountUi();
   openModal('securityModal');
-  await loadPasskeys();
+  await Promise.all([loadPasskeys(), loadBotInfo()]);
 }
 
 async function loadPasskeys() {
@@ -1117,6 +1158,65 @@ async function addPasskey() {
   } finally {
     if (state.passkeyAvailable && passkeySupported()) btn.disabled = false;
   }
+}
+
+// ---- Bot 設定(トークンと接続情報) ----
+let botInfo = {};
+
+function renderBotInfo(data) {
+  botInfo = data || {};
+  $('botBaseUrl').textContent = botInfo.base_url || '';
+  $('botApplicationId').textContent = botInfo.application_id || '';
+  $('botGuildId').textContent = botInfo.guild_id || '';
+  $('botGatewayUrl').textContent = botInfo.gateway_url || '';
+  const status = $('botTokenStatus');
+  if (botInfo.has_token) {
+    const at = botInfo.token_issued_at ? fmtTime(botInfo.token_issued_at) : '';
+    status.textContent = tr('security.bot_token_issued') + (at ? ` (${tr('security.bot_token_issued_at')}: ${at})` : '');
+  } else {
+    status.textContent = tr('security.bot_token_none');
+  }
+  $('botTokenIssueBtn').textContent = tr(botInfo.has_token ? 'security.bot_token_reissue' : 'security.bot_token_issue');
+  $('botTokenRevokeBtn').classList.toggle('hidden', !botInfo.has_token);
+}
+
+async function loadBotInfo() {
+  try {
+    const res = await api('/api/bot');
+    if (!res.ok) return;
+    renderBotInfo(await res.json());
+  } catch (_) { /* 未ログイン等は api() 側で処理 */ }
+}
+
+async function issueBotToken() {
+  showSecurityError('');
+  if (botInfo.has_token && !confirm(tr('security.bot_confirm_reissue'))) return;
+  let res;
+  try {
+    res = await api('/api/bot/token', { method: 'POST' });
+  } catch (_) { showSecurityError(tr('login.network')); return; }
+  if (!res.ok) { showSecurityError(tr('security.bot_token_failed')); return; }
+  let data;
+  try { data = await res.json(); } catch (_) { showSecurityError(tr('security.bot_token_failed')); return; }
+  renderBotInfo(data);
+  $('botTokenValue').textContent = data.token || '';
+  $('botTokenOnce').classList.remove('hidden');
+  $('botTokenCopyBtn').onclick = () => copyText(data.token || '');
+  toast(tr('security.bot_token_issued'));
+}
+
+async function revokeBotToken() {
+  showSecurityError('');
+  if (!confirm(tr('security.bot_confirm_revoke'))) return;
+  let res;
+  try {
+    res = await api('/api/bot/token', { method: 'DELETE' });
+  } catch (_) { showSecurityError(tr('login.network')); return; }
+  if (!res.ok) { showSecurityError(tr('security.bot_token_failed')); return; }
+  $('botTokenOnce').classList.add('hidden');
+  $('botTokenValue').textContent = '';
+  await loadBotInfo();
+  toast(tr('security.bot_token_revoked'));
 }
 
 // ---- 通知(Web Push) ----
@@ -1675,6 +1775,7 @@ function renderMessage(m) {
   const text = m.content ? `<div class="text">${markdown(m.content)}</div>` : '';
   const embedHtml = embeds.map((e) => renderEmbed(e, attachments)).join('');
   const attachmentsHtml = renderAttachments(attachments);
+  const componentsHtml = renderComponents(m);
 
   row.innerHTML = `
     <div class="avatar">${avatar}</div>
@@ -1684,7 +1785,7 @@ function renderMessage(m) {
         <span class="time">${fmtTime(m.created_at)}</span>
         <button type="button" class="ghost del" data-del="${m.id}" title="${escapeAttr(tr('msg.delete'))}" aria-label="${escapeAttr(tr('msg.delete'))}">${ICONS.trash}</button>
       </div>
-      ${text}${embedHtml}${attachmentsHtml}
+      ${text}${embedHtml}${attachmentsHtml}${componentsHtml}
     </div>`;
   // プロキシできない・取得に失敗した avatar は、空の丸ではなくイニシャルに戻す。
   row.querySelectorAll('.avatar img').forEach((img) => {
@@ -1702,7 +1803,67 @@ function renderMessage(m) {
     await api('/api/messages/' + m.id, { method: 'DELETE' });
     await loadMessages();
   };
+  row.querySelectorAll('.component-btn[data-custom-id]').forEach((btn) => {
+    btn.onclick = async () => {
+      const customId = btn.getAttribute('data-custom-id');
+      if (!customId) return;
+      btn.disabled = true;
+      try {
+        const res = await api('/api/messages/' + m.id + '/interact', {
+          method: 'POST', body: JSON.stringify({ custom_id: customId }),
+        });
+        if (!res.ok) {
+          let body = {};
+          try { body = await res.json(); } catch (_) {}
+          if (res.status === 503 && body.error === 'bot_not_connected') toast(tr('msg.bot_disconnected'));
+          else toast(tr('msg.interact_failed'));
+        }
+      } catch (_) {
+        toast(tr('msg.interact_failed'));
+      } finally {
+        if (btn.isConnected) btn.disabled = false;
+      }
+    };
+  });
   return row;
+}
+
+function parseComponents(raw) {
+  if (!raw) return [];
+  let arr = raw;
+  if (typeof raw === 'string') {
+    try { arr = JSON.parse(raw); } catch (_) { return []; }
+  }
+  return Array.isArray(arr) ? arr : [];
+}
+
+function renderComponents(m) {
+  const rows = parseComponents(m.components);
+  if (!rows.length) return '';
+  let html = '';
+  for (const row of rows) {
+    if (!row || row.type !== 1 || !Array.isArray(row.components)) continue;
+    const btns = row.components.map((c) => {
+      if (!c || typeof c !== 'object') return '';
+      if (c.type === 3) {
+        // String Select は表示だけの簡易フォールバック(実際の送信は未対応)。
+        return '';
+      }
+      if (c.type !== 2) return '';
+      const label = escapeHtml(c.label || 'Button');
+      const disabled = c.disabled ? ' disabled' : '';
+      if (c.style === 5) {
+        if (!safeUrl(c.url)) return '';
+        return `<a class="component-btn link" href="${escapeAttr(c.url)}" target="_blank" rel="noopener">${label}</a>`;
+      }
+      const cls = { 1: 'primary', 2: 'secondary', 3: 'success', 4: 'danger' }[c.style] || 'secondary';
+      const cid = typeof c.custom_id === 'string' ? c.custom_id : '';
+      if (!cid) return '';
+      return `<button type="button" class="component-btn ${cls}" data-custom-id="${escapeAttr(cid)}"${disabled}>${label}</button>`;
+    }).join('');
+    if (btns) html += `<div class="component-row">${btns}</div>`;
+  }
+  return html ? `<div class="components">${html}</div>` : '';
 }
 
 function renderAttachments(attachments) {
@@ -2026,6 +2187,8 @@ function wire() {
   $('logoutBtn').onclick = logout;
   $('securityBtn').onclick = openSecurity;
   $('addPasskeyBtn').onclick = addPasskey;
+  $('botTokenIssueBtn').onclick = issueBotToken;
+  $('botTokenRevokeBtn').onclick = revokeBotToken;
 
   $('notifSettingsBtn').onclick = () => { refreshNotifStatus(); openModal('notifSheet'); };
   $('enableBtn').onclick = enableNotifications;

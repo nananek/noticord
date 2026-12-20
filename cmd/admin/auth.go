@@ -267,6 +267,11 @@ func (s *server) withCSRF(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost, http.MethodPatch, http.MethodDelete, http.MethodPut:
+			// Bot API は Cookie ではなく Authorization: Bot で認証するため CSRF 検査の対象外。
+			if strings.HasPrefix(r.URL.Path, "/api/v10/") {
+				next.ServeHTTP(w, r)
+				return
+			}
 			if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
 				writeJSON(w, http.StatusForbidden, map[string]any{"error": "csrf"})
 				return
