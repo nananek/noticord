@@ -5,7 +5,6 @@ package main
 
 import (
 	"crypto/rand"
-	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -21,6 +20,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-webauthn/webauthn/webauthn"
+
 	"noticord/internal/broker"
 	"noticord/internal/config"
 	"noticord/internal/db"
@@ -29,14 +30,43 @@ import (
 	"noticord/web"
 )
 
-func main() {
+// loadConfig は環境変数を読み、起動に必要な認証設定を検証する。
+func loadConfig() (config.Admin, error) {
 	cfg := config.LoadAdmin()
+	if err := cfg.Validate(); err != nil {
+		return cfg, err
+	}
+	return cfg, nil
+}
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "hash-password" {
+		os.Exit(runHashPassword(os.Stdin, os.Stdout, os.Stderr))
+	}
+
+	cfg, err := loadConfig()
+	if err != nil {
+		log.Fatalf("config: %v", err)
+	}
+	if cfg.OriginRaw != "" && cfg.Origin == "" {
+		log.Printf("passkeys disabled: NOTICORD_ORIGIN is invalid (expected an https origin such as https://noticord.tailnet.ts.net)")
+	} else if cfg.Origin != "" && cfg.RPID == "" {
+		log.Printf("passkeys disabled: NOTICORD_RP_ID is invalid for origin %s", cfg.Origin)
+	}
 
 	d, err := db.Open(cfg.DBPath)
 	if err != nil {
 		log.Fatalf("db open: %v", err)
 	}
 	defer d.Close()
+
+	// 期限切れのセッション・ceremony を起動時に掃除する。
+	if _, err := db.DeleteExpiredSessions(d, time.Now()); err != nil {
+		log.Printf("prune sessions: %v", err)
+	}
+	if _, err := db.DeleteExpiredCeremonies(d, time.Now()); err != nil {
+		log.Printf("prune ceremonies: %v", err)
+	}
 
 	vapid, err := db.EnsureVAPID(d, cfg.VAPIDSubject)
 	if err != nil {
@@ -45,7 +75,7 @@ func main() {
 	log.Printf("VAPID public key: %s", vapid.Public)
 
 	bkr := broker.New()
-	s := &server{db: d, cfg: cfg, sessions: map[string]bool{}, broker: bkr}
+	s := &server{db: d, cfg: cfg, broker: bkr}
 
 	static, err := fs.Sub(web.FS, "static")
 	if err != nil {
@@ -62,7 +92,7 @@ func main() {
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	log.Printf("admin listening on %s (db=%s, auth=%v)", cfg.Listen, cfg.DBPath, cfg.Password != "")
+	log.Printf("admin listening on %s (db=%s, passkeys=%v)", cfg.Listen, cfg.DBPath, cfg.PasskeyAvailable())
 	log.Fatal(hs.ListenAndServe())
 }
 
@@ -95,6 +125,15 @@ func (s *server) routes(static http.Handler) http.Handler {
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("GET /api/me", s.me)
+
+	// パスキー(WebAuthn)
+	mux.Handle("POST /api/passkeys/register/options", s.protect(s.passkeyRegisterOptions))
+	mux.Handle("POST /api/passkeys/register/verify", s.protect(s.passkeyRegisterVerify))
+	mux.HandleFunc("POST /api/passkeys/login/options", s.passkeyLoginOptions)
+	mux.HandleFunc("POST /api/passkeys/login/verify", s.passkeyLoginVerify)
+	mux.Handle("GET /api/passkeys", s.protect(s.listPasskeys))
+	mux.Handle("PATCH /api/passkeys/{id}", s.protect(s.renamePasskey))
+	mux.Handle("DELETE /api/passkeys/{id}", s.protect(s.deletePasskey))
 
 	// 保護対象 API
 	mux.Handle("GET /api/vapid-public-key", s.protect(s.vapidKey))
@@ -135,7 +174,7 @@ func (s *server) routes(static http.Handler) http.Handler {
 	// PWA 静的ファイル
 	mux.Handle("GET /", static)
 
-	return withSecurityHeaders(mux)
+	return withSecurityHeaders(s.withCSRF(mux))
 }
 
 // startIngestServer は受信専用ハンドラを UDS で公開する。
@@ -172,98 +211,18 @@ type server struct {
 	cfg    config.Admin
 	broker *broker.Broker
 
-	mu       sync.Mutex
-	sessions map[string]bool
+	// テストで時刻を進めるための差し替え可能な時計(nil なら time.Now)。
+	clock func() time.Time
+
+	limiterMu sync.Mutex
+	limiter   *loginLimiter
+
+	waMu  sync.Mutex
+	wa    *webauthn.WebAuthn
+	waErr error
 
 	mediaMu     sync.Mutex
 	mediaSecret []byte // /api/media の署名鍵(初回利用時に DB から読み込む)
-}
-
-const sessionCookie = "noticord_session"
-
-// ---- 認証 ----
-
-func (s *server) authEnabled() bool { return s.cfg.Password != "" }
-
-func (s *server) isAuthed(r *http.Request) bool {
-	if !s.authEnabled() {
-		return true
-	}
-	c, err := r.Cookie(sessionCookie)
-	if err != nil {
-		return false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.sessions[c.Value]
-}
-
-func (s *server) protect(h http.HandlerFunc) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !s.isAuthed(r) {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized"})
-			return
-		}
-		h(w, r)
-	})
-}
-
-func (s *server) login(w http.ResponseWriter, r *http.Request) {
-	if !s.authEnabled() {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-		return
-	}
-	var body struct {
-		Password string `json:"password"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad request"})
-		return
-	}
-	if subtle.ConstantTimeCompare([]byte(body.Password), []byte(s.cfg.Password)) != 1 {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid password"})
-		return
-	}
-	tok := randToken()
-	s.mu.Lock()
-	s.sessions[tok] = true
-	s.mu.Unlock()
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookie,
-		Value:    tok,
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   true, // 常に HTTPS(tailscale serve / cloudflared)経由でアクセスされる
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   60 * 60 * 24 * 30,
-	})
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *server) logout(w http.ResponseWriter, r *http.Request) {
-	if c, err := r.Cookie(sessionCookie); err == nil {
-		s.mu.Lock()
-		delete(s.sessions, c.Value)
-		s.mu.Unlock()
-	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookie,
-		Value:    "",
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   true,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   -1,
-	})
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *server) me(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
-		"authed":        s.isAuthed(r),
-		"auth_required": s.authEnabled(),
-		"lang":          s.cfg.Lang,
-	})
 }
 
 // ---- Web Push 購読 ----

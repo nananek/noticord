@@ -81,9 +81,42 @@ $EDITOR .env
 | `TS_AUTHKEY` | Tailscale Auth key |
 | `TUNNEL_TOKEN` | Cloudflare Tunnel トークン |
 | `NOTICORD_PUBLIC_URL` | 公開 URL(例 `https://noticord.example.com`)。管理画面の Webhook URL 表示に使用 |
-| `NOTICORD_ADMIN_PASSWORD` | 管理画面のログインパスワード。**空にすると認証なし**(Tailscale 網のみで保護) |
+| `NOTICORD_ADMIN_USERNAME` | 管理画面のログインユーザー名(必須) |
+| `NOTICORD_ADMIN_PASSWORD_HASH` | 管理画面パスワードの Argon2id PHC ハッシュ(必須)。単一引用符で囲む |
+| `NOTICORD_ORIGIN` | パスキー用の公開オリジン(例 `https://noticord.tailnet.ts.net`)。未設定または不正ならパスキーは無効 |
+| `NOTICORD_RP_ID` | 任意。WebAuthn の RP ID。通常は `NOTICORD_ORIGIN` のホスト名から決まる |
 | `NOTICORD_VAPID_SUBJECT` | VAPID 連絡先(`mailto:you@example.com`) |
-| `NOTICORD_LANG` | UI 言語。`en` または `ja`(未設定・未知の値は `en`) |
+| `NOTICORD_LANG` | UI 言語。`en` または `ja`(未設定・未知の値は `en`)。admin コンテナにも渡される |
+
+#### パスワードハッシュの生成
+
+平文パスワードと認証なしモードは使えません。次のどちらかで Argon2id PHC ハッシュを生成し、出力された1行を `.env` に貼り付けます。
+
+```bash
+docker compose run --rm admin hash-password
+# または
+go run ./cmd/admin hash-password
+```
+
+出力は `NOTICORD_ADMIN_PASSWORD_HASH='$argon2id$...'` の形です。PHC に含まれる `$` が compose の変数展開で壊れないよう、単一引用符は外さないでください。
+
+#### 旧 `NOTICORD_ADMIN_PASSWORD` からの移行
+
+旧 `NOTICORD_ADMIN_PASSWORD`(平文)と認証なしモードは廃止しました。`.env` に旧変数が残っていると admin は起動を止め、移行方法を出力します。
+
+1. `.env` に `NOTICORD_ADMIN_USERNAME` と `NOTICORD_ADMIN_PASSWORD_HASH` を設定する
+2. `.env` から `NOTICORD_ADMIN_PASSWORD` を削除する
+3. パスキーを使う場合は `NOTICORD_ORIGIN` も設定する
+4. `docker compose up -d --build` で起動し直す
+
+#### パスキーの登録
+
+1. 管理画面にユーザー名とパスワードでログインする
+2. サイドバー下部の「セキュリティ」を開く
+3. 現在のパスワードと任意の名前を入力し、「パスキーを追加」を押す
+4. ブラウザの指示に従って端末のパスキーを作成する
+
+登録したパスキーは、ログイン画面の「パスキーでログイン」ボタン、またはユーザー名欄の autofill から使えます。セキュリティ画面で名前を変更でき、削除には現在のパスワードが必要です。`NOTICORD_ORIGIN` を設定していないときはパスキーが無効になり、セキュリティ画面に設定が必要な旨が表示されます。
 
 ### 5. 起動
 
@@ -96,10 +129,11 @@ docker compose up -d --build
 
 ## 使い方
 
-1. tailnet 経由で管理画面を開き(必要ならログイン)、**ホーム画面に追加**して PWA 化。
-2. サイドバー下部の **🔔 通知設定** を開き、**「通知を有効化」**→ 通知許可。複数デバイスで有効化すれば全部に届きます。同じパネルから ✈️ テスト通知の送信や、📢 通知音のオン/オフ切り替えができます。
-3. 「URL を発行」で Discord 互換 URL を作成し、送信元サービスの Discord Webhook 先に貼り付け。
-4. 届いた通知は OS 通知 + 履歴に表示。embed(title / description / fields / image / footer / 色 / 簡易 Markdown)を整形表示します。
+1. tailnet 経由で管理画面を開き、ユーザー名とパスワード(またはパスキー)でログインして、**ホーム画面に追加**で PWA 化する。
+2. サイドバー下部の **通知設定** を開き、**「通知を有効化」**を押して通知を許可する。複数デバイスで有効化すれば全部に届きます。同じパネルからテスト通知の送信や、通知音のオン/オフ切り替えができます。
+3. 「URL を発行」で Discord 互換 URL を作成し、送信元サービスの Discord Webhook 先に貼り付ける。
+4. 届いた通知は OS 通知と履歴に表示されます。embed(title / description / fields / image / footer / 色 / 簡易 Markdown)を整形表示します。
+5. パスキーの管理、ログイン中のユーザー名の確認、ログアウトはサイドバー下部から行えます。
 
 ### Discord 互換について
 
@@ -172,7 +206,8 @@ curl -X DELETE "$WEBHOOK_URL/messages/$MID"
 
 ## 運用メモ
 
-- **データ**: 受理した画像バイトを含め、すべて `./data/noticord.db`(SQLite, WAL)。バックアップはこのファイルを退避するだけです。画像分だけ履歴保持時の DB サイズは増えます。
+- **データ**: 受理した画像バイト、セッション、パスキーを含め、すべて `./data/noticord.db`(SQLite, WAL)。バックアップはこのファイルを退避するだけです。画像分だけ履歴保持時の DB サイズは増えます。
+- **ログインとパスキー**: 環境変数に置くのは Argon2id PHC ハッシュだけで、パスワードの平文は保存しません。セッション、パスキー、WebAuthn の ceremony は DB に保存します。パスキーを使うには `NOTICORD_ORIGIN`(HTTPS のオリジン)と、ブラウザで HTTPS にアクセスできることが必要です。未設定でもパスワードログインは使えます。
 - **履歴保持**: 既定で最新 1000 件(`internal/config` の `KeepMessages`)。
 - **VAPID 鍵**: admin 初回起動時に生成し DB に保存。鍵を失うと既存購読は無効化されるため、`./data` は保持すること。
 - **UI 言語**: `NOTICORD_LANG` で `en` / `ja` を選択(既定 `en`)。サーバー起動時に決まり、`/api/me` 経由で PWA に渡されます。
@@ -192,7 +227,13 @@ curl -X DELETE "$WEBHOOK_URL/messages/$MID"
 ## 開発
 
 ```bash
-go run ./cmd/admin     # NOTICORD_LISTEN=:8080 などを環境変数で
+# パスワードハッシュを生成してから、必要な設定を環境変数に渡す。
+go run ./cmd/admin hash-password
+export NOTICORD_ADMIN_USERNAME=admin
+export NOTICORD_ADMIN_PASSWORD_HASH='$argon2id$...'
+export NOTICORD_LISTEN=127.0.0.1:8080
+# ローカル開発でパスキーを試すときは NOTICORD_ORIGIN=http://localhost:8080 を設定する。
+go run ./cmd/admin
 docker build -f Dockerfile.admin -t noticord-admin .
 ```
 

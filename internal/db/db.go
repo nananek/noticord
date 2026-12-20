@@ -87,6 +87,43 @@ CREATE TABLE IF NOT EXISTS attachments (
   created_at   INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_attachments_message ON attachments(message_id);
+
+-- 管理画面のセッション。Cookie の生トークンは保存せず SHA-256 ハッシュだけを持つ。
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash   TEXT PRIMARY KEY,
+  auth_method  TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  last_used_at INTEGER NOT NULL,
+  expires_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+
+-- WebAuthn パスキー。公開鍵は将来の大きな鍵も入るよう BLOB で保持する。
+CREATE TABLE IF NOT EXISTS passkeys (
+  id              TEXT PRIMARY KEY,
+  credential_id   BLOB NOT NULL UNIQUE,
+  public_key      BLOB NOT NULL,
+  transports      TEXT NOT NULL DEFAULT '[]',
+  sign_count      INTEGER NOT NULL DEFAULT 0,
+  flags           INTEGER NOT NULL DEFAULT 0,
+  backup_eligible INTEGER NOT NULL DEFAULT 0,
+  backup_state    INTEGER NOT NULL DEFAULT 0,
+  aaguid          BLOB,
+  name            TEXT NOT NULL DEFAULT '',
+  created_at      INTEGER NOT NULL,
+  last_used_at    INTEGER NOT NULL DEFAULT 0
+);
+
+-- WebAuthn の登録/ログイン ceremony 状態。5分で失効し、1回だけ消費する。
+CREATE TABLE IF NOT EXISTS webauthn_ceremonies (
+  token_hash   TEXT PRIMARY KEY,
+  kind         TEXT NOT NULL,
+  session_hash TEXT NOT NULL DEFAULT '',
+  data         TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  expires_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_webauthn_ceremonies_expires ON webauthn_ceremonies(expires_at);
 `
 
 // Open は SQLite を開き、スキーマ適用と旧DBのマイグレーションを行う。
