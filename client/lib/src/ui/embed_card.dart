@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/models.dart';
 import 'discord_timestamp.dart';
+import 'message_content.dart';
 import '../theme.dart';
 
 class EmbedCard extends StatelessWidget {
@@ -63,14 +64,7 @@ class EmbedCard extends StatelessWidget {
                     if (embed.description.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          renderDiscordTimestamps(embed.description),
-                          style: const TextStyle(
-                            fontSize: 16,
-                            height: 1.6,
-                            color: NoticordColors.fg,
-                          ),
-                        ),
+                        child: MessageContent(content: embed.description),
                       ),
                     for (final field in embed.fields)
                       Padding(
@@ -88,14 +82,7 @@ class EmbedCard extends StatelessWidget {
                                 ),
                               ),
                             if (field.value.isNotEmpty)
-                              Text(
-                                renderDiscordTimestamps(field.value),
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  height: 1.5,
-                                  color: NoticordColors.fg,
-                                ),
-                              ),
+                              MessageContent(content: field.value),
                           ],
                         ),
                       ),

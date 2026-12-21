@@ -2364,6 +2364,17 @@ function appendMessage(m) {
     saveLastRead();
   }
   if (nearBottom) el.scrollTop = el.scrollHeight;
+  updateJumpLatest();
+}
+
+// updateJumpLatest は、タイムラインを遡っている間だけ
+// 「最新メッセージへ」ボタンを出す。
+function updateJumpLatest() {
+  const el = $('timeline');
+  const btn = $('jumpLatest');
+  if (!el || !btn) return;
+  const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  btn.classList.toggle('hidden', nearBottom);
 }
 
 // onLiveUpdate は編集(Discord の PATCH 相当)を現在のタイムラインにその場反映する。
@@ -2875,6 +2886,12 @@ async function init() {
 }
 
 function wire() {
+  $(timeline).addEventListener(scroll, updateJumpLatest, { passive: true });
+  $(jumpLatest).addEventListener(click, () => {
+    const el = $(timeline);
+    el.scrollTop = el.scrollHeight;
+    updateJumpLatest();
+  });
   $('loginForm').addEventListener('submit', login);
   $('togglePasswordBtn').onclick = togglePasswordVisibility;
   $('passkeyLoginBtn').onclick = loginWithPasskey;
