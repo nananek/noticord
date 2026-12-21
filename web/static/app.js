@@ -664,19 +664,25 @@ const CODEBLOCK_COLLAPSE_LINES = 12;
 function renderCodeBlock(lang, code) {
   const body = code.replace(/\n$/, '');
   const lines = body === '' ? [] : body.split('\n');
-  const escaped = escapeHtml(body);
   const multiLine = lines.length >= 2;
   const collapsible = lines.length > CODEBLOCK_COLLAPSE_LINES;
-  const gutter = multiLine
-    ? `<div class="codeblock-gutter" aria-hidden="true">${lines.map((_, i) => i + 1).join('\n')}</div>`
-    : '';
   const bar = (lang || collapsible)
     ? `<div class="codeblock-bar"><span class="codeblock-lang">${escapeHtml(lang || '')}</span>${
         collapsible
           ? `<button type="button" class="codeblock-toggle" aria-expanded="false">展開する（全 ${lines.length} 行）</button>`
           : ''}</div>`
     : '';
-  return `<div class="codeblock${collapsible ? ' collapsed' : ''}">${bar}<div class="codeblock-body">${gutter}<pre class="codeblock-pre"><code>${escaped}</code></pre></div></div>`;
+  // 行番号と本文を同じ行ボックス(flex の行)に置く。別要素に分けると、
+  // 行高の丸めの差で行数分のズレが積み重なるため、1 行を 1 要素にする。
+  const rows = lines
+    .map((line, i) => {
+      const num = multiLine ? `<span class="cb-num" aria-hidden="true">${i + 1}</span>` : '';
+      const src = line === '' ? ' ' : escapeHtml(line);
+      return `<span class="cb-line">${num}<span class="cb-src">${src}</span></span>`;
+    })
+    .join('');
+  const numStyle = multiLine ? ` style="--cb-numw:${String(lines.length).length}ch"` : '';
+  return `<div class="codeblock${collapsible ? ' collapsed' : ''}" data-lines="${lines.length}">${bar}<pre class="codeblock-pre"${numStyle}><code>${rows}</code></pre></div>`;
 }
 
 function markdown(s) {
@@ -701,8 +707,7 @@ document.addEventListener('click', (e) => {
   if (!block) return;
   const collapsed = block.classList.toggle('collapsed');
   btn.setAttribute('aria-expanded', String(!collapsed));
-  const pre = block.querySelector('.codeblock-pre');
-  const total = pre ? pre.textContent.replace(/\n$/, '').split('\n').length : 0;
+  const total = Number(block.dataset.lines || 0);
   btn.textContent = collapsed ? `展開する（全 ${total} 行）` : '折りたたむ';
 });
 
