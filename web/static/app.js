@@ -679,7 +679,7 @@ function renderCodeBlock(lang, code) {
   const bar = (lang || collapsible)
     ? `<div class="codeblock-bar"><span class="codeblock-lang">${escapeHtml(lang || '')}</span>${
         collapsible
-          ? `<button type="button" class="codeblock-toggle" aria-expanded="false">展開する（全 ${lines.length} 行）</button>`
+          ? `<button type="button" class="codeblock-full">全文を表示（全 ${lines.length} 行）</button>`
           : ''}</div>`
     : '';
   // 行番号と本文を同じ行ボックス(flex の行)に置く。別要素に分けると、
@@ -711,14 +711,17 @@ function markdown(s) {
 }
 
 document.addEventListener('click', (e) => {
-  const btn = e.target.closest('.codeblock-toggle');
+  const btn = e.target.closest('.codeblock-full');
   if (!btn) return;
   const block = btn.closest('.codeblock');
   if (!block) return;
-  const collapsed = block.classList.toggle('collapsed');
-  btn.setAttribute('aria-expanded', String(!collapsed));
-  const total = Number(block.dataset.lines || 0);
-  btn.textContent = collapsed ? `展開する（全 ${total} 行）` : '折りたたむ';
+  const pre = block.querySelector('.codeblock-pre');
+  if (!pre) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'codeblock';
+  wrap.appendChild(pre.cloneNode(true));
+  $('fullTextBody').replaceChildren(wrap);
+  openModal('fullTextModal');
 });
 
 // ---- 画面切り替え ----
