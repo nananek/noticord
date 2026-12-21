@@ -2886,9 +2886,9 @@ async function init() {
 }
 
 function wire() {
-  $(timeline).addEventListener(scroll, updateJumpLatest, { passive: true });
-  $(jumpLatest).addEventListener(click, () => {
-    const el = $(timeline);
+  $('timeline').addEventListener('scroll', updateJumpLatest, { passive: true });
+  $('jumpLatest').addEventListener('click', () => {
+    const el = $('timeline');
     el.scrollTop = el.scrollHeight;
     updateJumpLatest();
   });
