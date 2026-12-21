@@ -206,6 +206,23 @@ class ApiClient {
     }
   }
 
+  /// Submits a modal's values (`POST /api/interactions/{id}/submit`). The id
+  /// is the original interaction that produced the modal.
+  Future<void> submitModal(
+    String interactionId,
+    Map<String, String> values,
+  ) async {
+    try {
+      await _requestJson(
+        'POST',
+        '/api/interactions/${Uri.encodeComponent(interactionId)}/submit',
+        body: {'values': values},
+      );
+    } on ApiException catch (error) {
+      throw InteractionException(error.message, statusCode: error.statusCode);
+    }
+  }
+
   /// Registers this device's FCM token (`POST /api/push/fcm/register`).
   Future<void> registerFcmToken(String token) async {
     await _requestJson(

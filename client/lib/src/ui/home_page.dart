@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../app_controller.dart';
 import '../models/models.dart';
 import '../theme.dart';
+import '../chat/chat_controller.dart';
 import 'channel_sidebar.dart';
+import 'modal_form.dart';
 import 'timeline.dart';
 
 class HomePage extends StatefulWidget {
@@ -18,6 +20,45 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   static const double _wideBreakpoint = 760;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  ChatController? _modalChat;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_wireModal);
+    _wireModal();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_wireModal);
+    _modalChat?.onModal = null;
+    super.dispose();
+  }
+
+  /// Keeps the chat controller's modal callback pointed at this page while
+  /// the signed-in chat instance changes.
+  void _wireModal() {
+    final chat = widget.controller.chat;
+    if (identical(chat, _modalChat)) return;
+    _modalChat?.onModal = null;
+    _modalChat = chat;
+    chat?.onModal = _showModal;
+  }
+
+  Future<void> _showModal(ModalRequest request) async {
+    if (!mounted) return;
+    final chat = _modalChat;
+    if (chat == null) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => ModalFormDialog(
+        definition: request.definition,
+        onSubmit: (values) =>
+            chat.submitModal(request.interactionId, values),
+      ),
+    );
+  }
 
   Future<void> _handleInteract(String messageId, String customId) async {
     final chat = widget.controller.chat;

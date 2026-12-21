@@ -73,6 +73,30 @@ func main() {
 	)
 	check("ログイン画面が描画される", err == nil, fmt.Sprint(err))
 
+	// ログインしてアプリ画面へ進む（モーダルの送信にはセッションが要る）。
+	err = chromedp.Run(ctx,
+		chromedp.SendKeys("#loginUsername", "webe2e-owner", chromedp.ByQuery),
+		chromedp.SendKeys("#password", "webe2e-password", chromedp.ByQuery),
+		chromedp.Click("#loginBtn", chromedp.ByQuery),
+		chromedp.WaitVisible("#app", chromedp.ByID),
+	)
+	check("ログインしてアプリ画面が表示される", err == nil, fmt.Sprint(err))
+
+	// モーダルの描画: 定義を渡して開き、入力して送信するところまで確認する。
+	// interaction は存在しない ID なのでサーバーはエラーを返し、画面には
+	// エラー文が出る（正常系の配送はサーバー側の統合テストで確認済み）。
+	var modalErr string
+	err = chromedp.Run(ctx,
+		chromedp.Evaluate(`openInteractionModal({interaction_id: '1000000000000000001', modal: {custom_id: 'm1', title: '質問を返す', components: [{type: 1, components: [{type: 4, custom_id: 'answer', label: '質問', style: 1, required: true, max_length: 100}]}]}})`, nil),
+		chromedp.WaitVisible("#interactionModal", chromedp.ByID),
+		chromedp.WaitVisible("#interactionModalFields input", chromedp.ByQuery),
+		chromedp.SendKeys("#interactionModalFields input", "テスト回答", chromedp.ByQuery),
+		chromedp.Click("#interactionModalSubmit", chromedp.ByID),
+		chromedp.Sleep(1500*time.Millisecond),
+		chromedp.Text("#interactionModalError", &modalErr, chromedp.ByID),
+	)
+	check("モーダルが描画され、送信エラーが表示される", err == nil && modalErr != "", fmt.Sprintf("err=%v text=%q", err, modalErr))
+
 	mu.Lock()
 	exc := append([]string(nil), exceptions...)
 	mu.Unlock()

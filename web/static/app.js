@@ -223,6 +223,11 @@ const I18N = {
     'security.device_revoke_failed': 'Could not revoke the device',
     'msg.bot_disconnected': 'Bot is not connected',
     'msg.interact_failed': 'Could not send the interaction',
+    'modal.submit': 'Submit',
+    'msg.modal_required': 'Please fill in the required fields',
+    'msg.modal_failed': 'Could not submit the form',
+    'msg.modal_expired': 'This form has expired',
+    'msg.modal_already': 'This form was already submitted',
     'timeline.new_messages': 'New messages',
     'channel.muted': 'Muted',
   },
@@ -443,6 +448,11 @@ const I18N = {
     'security.device_revoke_failed': '端末を失効できませんでした',
     'msg.bot_disconnected': 'Bot が接続していません',
     'msg.interact_failed': '操作を送信できませんでした',
+    'modal.submit': '送信',
+    'msg.modal_required': '必須項目を入力してください',
+    'msg.modal_failed': '送信できませんでした',
+    'msg.modal_expired': 'このフォームは期限切れです',
+    'msg.modal_already': 'このフォームは送信済みです',
     'timeline.new_messages': '新着メッセージ',
     'channel.muted': 'ミュート',
   },
@@ -2754,6 +2764,10 @@ function connectSSE() {
       if (ev.channel_id === state.current) onLiveDelete(m && m.id);
       return;
     }
+    if (ev.type === 'modal') {
+      openInteractionModal(m);
+      return;
+    }
     if (ev.channel_id === state.current) {
       appendMessage(m);
     } else {
@@ -2933,6 +2947,7 @@ function wire() {
   $('drawerScrim').onclick = () => $('app').classList.remove('drawer-open');
 
   document.querySelectorAll('[data-close-modal]').forEach((b) => { b.onclick = closeModals; });
+  $('interactionModalSubmit').addEventListener('click', submitInteractionModal);
   document.querySelectorAll('.modal-bg').forEach((bg) => {
     bg.addEventListener('click', (e) => { if (e.target === bg) closeModals(); });
   });
@@ -2961,3 +2976,110 @@ function wire() {
 
 wire();
 init();
+
+// ---- モーダル（Bot からの質問フォーム） ----
+// SSE の modal イベントで届いた定義からフォームを組み立てて表示する。
+// 送信時は値だけをサーバーへ送り、components の組み立てはサーバーに任せる。
+let modalInteractionId = null;
+
+function openInteractionModal(data) {
+  const modal = data && data.modal;
+  if (!modal) return;
+  modalInteractionId = data.interaction_id || null;
+  $('interactionModalTitle').textContent = modal.title || '';
+  const box = $('interactionModalFields');
+  box.innerHTML = '';
+  (modal.components || []).forEach((row) => {
+    (row.components || []).forEach((c) => {
+      const field = document.createElement('div');
+      field.className = 'field';
+      const label = document.createElement('label');
+      label.textContent = c.label || c.custom_id || '';
+      field.appendChild(label);
+      let input;
+      if (c.type === 3) {
+        input = document.createElement('select');
+        (c.options || []).forEach((o) => {
+          const opt = document.createElement('option');
+          opt.value = o.value;
+          opt.textContent = o.label;
+          input.appendChild(opt);
+        });
+        if (c.value) input.value = c.value;
+      } else if (c.style === 2) {
+        input = document.createElement('textarea');
+        input.rows = 4;
+      } else {
+        input = document.createElement('input');
+      }
+      input.classList.add('modal-input');
+      input.dataset.customId = c.custom_id || '';
+      if (c.placeholder) input.placeholder = c.placeholder;
+      if (c.value && c.type !== 3) input.value = c.value;
+      if (c.required) input.required = true;
+      if (c.max_length) input.maxLength = c.max_length;
+      if (c.min_length) input.minLength = c.min_length;
+      field.appendChild(input);
+      box.appendChild(field);
+    });
+  });
+  const err = $('interactionModalError');
+  err.textContent = '';
+  err.classList.add('hidden');
+  openModal('interactionModal');
+}
+
+function showInteractionModalError(message) {
+  const err = $('interactionModalError');
+  err.textContent = message;
+  err.classList.remove('hidden');
+}
+
+async function submitInteractionModal() {
+  const id = modalInteractionId;
+  if (!id) return;
+  const values = {};
+  let missing = false;
+  $('interactionModalFields').querySelectorAll('.modal-input').forEach((input) => {
+    const v = input.value || '';
+    if (input.required && !v) missing = true;
+    values[input.dataset.customId] = v;
+  });
+  if (missing) {
+    showInteractionModalError(tr('msg.modal_required'));
+    return;
+  }
+  const btn = $('interactionModalSubmit');
+  btn.disabled = true;
+  try {
+    const res = await api('/api/interactions/' + encodeURIComponent(id) + '/submit', {
+      method: 'POST', body: JSON.stringify({ values }),
+    });
+    if (res.ok) {
+      modalInteractionId = null;
+      closeModals();
+      return;
+    }
+    let body = {};
+    try { body = await res.json(); } catch (_) {}
+    if (res.status === 410 || body.error === 'interaction_expired') {
+      modalInteractionId = null;
+      closeModals();
+      toast(tr('msg.modal_expired'));
+    } else if (res.status === 409 || body.error === 'interaction_not_modal') {
+      modalInteractionId = null;
+      closeModals();
+      toast(tr('msg.modal_already'));
+    } else if (body.error === 'missing_required') {
+      showInteractionModalError(tr('msg.modal_required'));
+    } else if (body.error === 'value_too_long' || body.error === 'value_too_short') {
+      showInteractionModalError(tr('msg.modal_failed'));
+    } else {
+      showInteractionModalError(tr('msg.modal_failed'));
+    }
+  } catch (_) {
+    showInteractionModalError(tr('msg.modal_failed'));
+  } finally {
+    btn.disabled = false;
+  }
+}

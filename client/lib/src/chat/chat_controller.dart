@@ -22,6 +22,10 @@ class ChatController extends ChangeNotifier {
   final Stream<RealtimeEvent>? events;
   final FutureOr<void> Function()? onUnauthorized;
 
+  /// Set by the UI layer to present a modal delivered over SSE.
+  FutureOr<void> Function(ModalRequest request)? onModal;
+
+
   List<Channel> channels = const [];
   List<ChannelGroup> groups = const [];
   Channel? selected;
@@ -231,6 +235,13 @@ class ChatController extends ChangeNotifier {
         if (deletedId == null) return;
         messages = messages.where((m) => m.id != deletedId).toList(growable: false);
         _notify();
+      case RealtimeEventType.modal:
+        final request = event.modal;
+        if (request == null) return;
+        final handler = onModal;
+        if (handler != null) {
+          unawaited(_notifyModal(handler, request));
+        }
     }
   }
 
@@ -290,6 +301,53 @@ class ChatController extends ChangeNotifier {
       return '操作を送信できませんでした';
     } catch (_) {
       return '操作を送信できませんでした';
+    }
+  }
+
+  Future<void> _notifyModal(
+    FutureOr<void> Function(ModalRequest request) handler,
+    ModalRequest request,
+  ) async {
+    try {
+      await handler(request);
+    } catch (_) {
+      // Presenting the modal is best-effort; the form stays submittable
+      // until the interaction expires.
+    }
+  }
+
+  /// Submits a modal's values. Returns an error message for the UI, or null
+  /// on success.
+  Future<String?> submitModal(
+    String interactionId,
+    Map<String, String> values,
+  ) async {
+    try {
+      await api.submitModal(interactionId, values);
+      return null;
+    } on UnauthorizedException {
+      _stopped = true;
+      await _notifyUnauthorized();
+      return 'ログインが必要です';
+    } on InteractionException catch (error) {
+      switch (error.code) {
+        case 'bot_not_connected':
+          return 'ボットが接続されていません';
+        case 'missing_required':
+          return '必須項目を入力してください';
+        case 'value_too_long':
+          return '入力が長すぎます';
+        case 'value_too_short':
+          return '入力が短すぎます';
+        case 'interaction_expired':
+          return 'このフォームは期限切れです';
+        case 'interaction_not_modal':
+          return 'このフォームは送信済みです';
+        default:
+          return '送信できませんでした';
+      }
+    } catch (_) {
+      return '送信できませんでした';
     }
   }
 
