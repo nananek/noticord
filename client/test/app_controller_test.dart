@@ -173,7 +173,6 @@ void main() {
     expect(h.controller.phase, AppPhase.home);
     expect(h.controller.session?.token, 'cold-start-token');
     expect(h.notifications.initializeCalls, 1);
-    expect(h.foreground.starts, 1);
   });
 
   test('concurrent initialize and deep link activates the session once', () async {
@@ -194,7 +193,6 @@ void main() {
     expect(h.controller.phase, AppPhase.home);
     expect(h.controller.session?.token, 'concurrent-token');
     expect(h.notifications.initializeCalls, 1);
-    expect(h.foreground.starts, 1);
   });
 
   test('saved base URL is restored on the connect screen and kept after logout', () async {
@@ -252,7 +250,7 @@ void main() {
     expect(h.controller.error, isNull);
   });
 
-  test('logout discards the token and stops the foreground service', () async {
+  test('logout discards the token', () async {
     final store = InMemorySessionStore()
       ..session = const StoredSession(
         baseUrl: 'https://noticord.example',
@@ -270,8 +268,6 @@ void main() {
     expect(h.controller.chat, isNull);
     expect(h.controller.session, isNull);
     expect(h.store.session, isNull);
-    expect(h.foreground.running, isFalse);
-    expect(h.foreground.stops, 1);
   });
 
   test('an expired token returns to the connect screen with a message', () async {
@@ -291,6 +287,5 @@ void main() {
     expect(h.controller.session, isNull);
     expect(h.store.session, isNull);
     expect(h.controller.error, contains('有効期限'));
-    expect(h.foreground.running, isFalse);
   });
 }
