@@ -117,6 +117,9 @@ $EDITOR .env
 | `NOTICORD_ORIGIN` | パスキー用の管理画面ノードの HTTPS オリジン(例 `https://noticord.<your-tailnet>.ts.net`)。未設定または不正ならパスキーは無効 |
 | `NOTICORD_RP_ID` | 任意。WebAuthn の RP ID。通常は `NOTICORD_ORIGIN` のホスト名から決まる |
 | `NOTICORD_VAPID_SUBJECT` | VAPID 連絡先(`mailto:you@example.com`) |
+| `NOTICORD_FCM_ENABLED` | `1` で Android アプリへの通知を Firebase Cloud Messaging でも送ります。未設定なら無効です |
+| `NOTICORD_FCM_CREDENTIALS_FILE` | コンテナ内の Firebase サービスアカウント JSON のパス(FCM 有効時は必須)。ファイルはマウントし、中身を環境変数へ書かないこと |
+| `NOTICORD_FCM_PROJECT_ID` | 任意の Firebase プロジェクト上書き。未設定なら JSON の `project_id` を使います |
 | `NOTICORD_LANG` | UI 言語。`en` または `ja`(未設定・未知の値は `en`)。admin コンテナにも渡される |
 
 #### パスワードハッシュの生成

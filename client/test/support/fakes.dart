@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -69,7 +70,8 @@ class FakeBrowser implements ExternalBrowser {
 
 class FakeNotifier implements LocalNotifier {
   int initializeCalls = 0;
-  final List<({String channelName, Message message})> shown = [];
+  final List<({String channelId, String channelName, Message message})> shown = [];
+  final List<String> cancelledChannels = [];
 
   @override
   Future<void> initialize() async {
@@ -77,8 +79,30 @@ class FakeNotifier implements LocalNotifier {
   }
 
   @override
-  Future<void> showMessage({required String channelName, required Message message}) async {
-    shown.add((channelName: channelName, message: message));
+  Future<void> showMessage({
+    required String channelId,
+    required String channelName,
+    required Message message,
+  }) async {
+    shown.add((channelId: channelId, channelName: channelName, message: message));
+  }
+
+  @override
+  Future<void> cancelForChannel(String channelId) async {
+    cancelledChannels.add(channelId);
+  }
+
+  final StreamController<String> taps = StreamController<String>.broadcast();
+  String? launchChannelId;
+
+  @override
+  Stream<String> get channelTaps => taps.stream;
+
+  @override
+  Future<String?> takeLaunchChannelId() async {
+    final id = launchChannelId;
+    launchChannelId = null;
+    return id;
   }
 }
 

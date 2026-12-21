@@ -18,10 +18,13 @@ import (
 	"strings"
 	"time"
 
+	"context"
 	"noticord/internal/broker"
 	"noticord/internal/db"
 	"noticord/internal/discord"
 	"noticord/internal/misskey"
+
+	"noticord/internal/fcm"
 	"noticord/internal/push"
 )
 
@@ -49,6 +52,8 @@ type Handler struct {
 	Broker       *broker.Broker // 受信メッセージを SSE 購読者へリアルタイム配信する
 	// OnEvent は保存後のメッセージ変化(created/update/delete)を Gateway 等へ通知する任意フック。
 	OnEvent func(kind string, m db.Message)
+	// FCM は FCM 送信が有効な場合の送信者。nil なら FCM へは送らない。
+	FCM *fcm.Sender
 }
 
 func (h *Handler) debugf(format string, args ...any) {
@@ -434,6 +439,51 @@ func (h *Handler) fanout(n push.Notification) {
 			// 失効以外の拒否(例: 4xx/5xx)は常時警告する。
 			log.Printf("push rejected host=%s id=%d status=%d", host, sub.ID, status)
 		}
+	}
+	h.fanoutFCM(n)
+}
+
+// fanoutFCM は登録済み端末へ FCM を送る。FCM が無効な構成では Sender が
+// nil のため何もしない。失効したトークン(UNREGISTERED)は登録から掃除する。
+func (h *Handler) fanoutFCM(n push.Notification) {
+	if h.FCM == nil {
+		return
+	}
+	regs, err := db.ListFCMTokens(h.DB)
+	if err != nil {
+		log.Printf("list fcm tokens: %v", err)
+		return
+	}
+	if len(regs) == 0 {
+		return
+	}
+	tokens := make([]string, 0, len(regs))
+	for _, reg := range regs {
+		tokens = append(tokens, reg.Token)
+	}
+	data := map[string]string{}
+	if n.URL != "" {
+		data["url"] = n.URL
+	}
+	if n.Tag != "" {
+		data["tag"] = n.Tag
+	}
+	h.debugf("fanout fcm to %d device(s)", len(tokens))
+	for _, res := range h.FCM.Send(context.Background(), tokens, fcm.Message{
+		Title: n.Title,
+		Body:  n.Body,
+		Data:  data,
+	}) {
+		if res.Unregistered {
+			_ = db.DeleteFCMTokenByValue(h.DB, res.Token)
+			log.Printf("pruned unregistered fcm token (status=%d)", res.Status)
+			continue
+		}
+		if res.Err != nil {
+			log.Printf("fcm send error: %v", res.Err)
+			continue
+		}
+		h.debugf("fcm sent status=%d", res.Status)
 	}
 }
 

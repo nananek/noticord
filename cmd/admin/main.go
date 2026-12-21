@@ -25,6 +25,7 @@ import (
 	"noticord/internal/broker"
 	"noticord/internal/config"
 	"noticord/internal/db"
+	"noticord/internal/fcm"
 	"noticord/internal/gateway"
 	"noticord/internal/ingest"
 	"noticord/internal/push"
@@ -81,12 +82,22 @@ func main() {
 	}
 	log.Printf("VAPID public key: %s", vapid.Public)
 
+	var fcmSender *fcm.Sender
+	if cfg.FCMEnabled {
+		creds, err := fcm.LoadCredentials(cfg.FCMCredentials)
+		if err != nil {
+			log.Fatalf("fcm: %v", err)
+		}
+		fcmSender = fcm.New(creds, fcm.Options{ProjectID: cfg.FCMProjectID})
+		log.Printf("FCM push enabled (project=%s)", fcmSender.ProjectID())
+	}
+
 	bkr := broker.New()
 	hub, err := gateway.NewHub(d)
 	if err != nil {
 		log.Fatalf("gateway: %v", err)
 	}
-	s := &server{db: d, cfg: cfg, broker: bkr, gateway: hub}
+	s := &server{db: d, cfg: cfg, broker: bkr, gateway: hub, fcm: fcmSender}
 	hub.GatewayURL = s.websocketURL
 
 	static, err := fs.Sub(web.FS, "static")
@@ -97,7 +108,7 @@ func main() {
 
 	// Discord 互換の受信は UDS で listen する(Webhook ノードの tailscale serve が直結する唯一の接点)。
 	// ここには受信ルートしか載せないので、管理 API/履歴はソケットからは触れられない。
-	startIngestServer(d, cfg, bkr, hub)
+	startIngestServer(d, cfg, bkr, hub, fcmSender)
 
 	hs := &http.Server{
 		Addr:              cfg.Listen,
@@ -144,6 +155,8 @@ func (s *server) routes(static http.Handler) http.Handler {
 	mux.HandleFunc("POST /api/app-auth/exchange", s.appAuthExchange)
 	mux.Handle("GET /api/device-tokens", s.protect(s.listDeviceTokens))
 	mux.Handle("DELETE /api/device-tokens/{id}", s.protect(s.deleteDeviceToken))
+	mux.Handle("POST /api/push/fcm/register", s.protect(s.registerFCMToken))
+	mux.Handle("DELETE /api/push/fcm/register", s.protect(s.unregisterFCMToken))
 
 	// パスキー(WebAuthn)
 	mux.Handle("POST /api/passkeys/register/options", s.protect(s.passkeyRegisterOptions))
@@ -191,14 +204,18 @@ func (s *server) routes(static http.Handler) http.Handler {
 	mux.Handle("GET /api/events", s.protect(s.events))
 
 	// Discord 互換 Bot API / Gateway
-	mux.HandleFunc("GET /gateway", func(w http.ResponseWriter, r *http.Request) {
+	gatewayHandler := func(w http.ResponseWriter, r *http.Request) {
 		h := s.botHub()
 		if h == nil {
 			http.Error(w, "gateway unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		h.ServeWS(w, r)
-	})
+	}
+	mux.HandleFunc("GET /gateway", gatewayHandler)
+	// discordgo は Gateway の URL の末尾にスラッシュを足して接続するため、
+	// 末尾スラッシュ付きのパスでも受け付ける。
+	mux.HandleFunc("GET /gateway/", gatewayHandler)
 	botAPI := s.botAPIHandler()
 	for _, method := range []string{"GET", "POST", "PATCH", "DELETE", "PUT"} {
 		mux.Handle(method+" /api/v10/", botAPI)
@@ -220,7 +237,7 @@ func (s *server) routes(static http.Handler) http.Handler {
 }
 
 // startIngestServer は受信専用ハンドラを UDS で公開する。
-func startIngestServer(d *sql.DB, cfg config.Admin, bkr *broker.Broker, hub *gateway.Hub) {
+func startIngestServer(d *sql.DB, cfg config.Admin, bkr *broker.Broker, hub *gateway.Hub, fcmSender *fcm.Sender) {
 	if err := os.MkdirAll(filepath.Dir(cfg.IngestSocket), 0o770); err != nil {
 		log.Fatalf("ingest socket dir: %v", err)
 	}
@@ -235,7 +252,7 @@ func startIngestServer(d *sql.DB, cfg config.Admin, bkr *broker.Broker, hub *gat
 		log.Printf("chmod socket: %v", err)
 	}
 
-	h := &ingest.Handler{DB: d, KeepMessages: cfg.KeepMessages, Debug: cfg.Debug, Broker: bkr}
+	h := &ingest.Handler{DB: d, KeepMessages: cfg.KeepMessages, Debug: cfg.Debug, Broker: bkr, FCM: fcmSender}
 	if hub != nil {
 		h.OnEvent = func(kind string, m db.Message) {
 			switch kind {
@@ -264,6 +281,7 @@ type server struct {
 	db     *sql.DB
 	cfg    config.Admin
 	broker *broker.Broker
+	fcm    *fcm.Sender // FCM が無効なら nil
 
 	// テストで時刻を進めるための差し替え可能な時計(nil なら time.Now)。
 	clock func() time.Time
@@ -786,8 +804,34 @@ func (s *server) testPush(w http.ResponseWriter, r *http.Request) {
 		}
 		results = append(results, r)
 	}
+	fcmSent, fcmDevices := 0, 0
+	if s.fcm != nil {
+		regs, err := db.ListFCMTokens(s.db)
+		if err != nil {
+			log.Printf("test push: list fcm tokens: %v", err)
+		} else {
+			fcmDevices = len(regs)
+			tokens := make([]string, 0, len(regs))
+			for _, reg := range regs {
+				tokens = append(tokens, reg.Token)
+			}
+			for _, res := range s.fcm.Send(r.Context(), tokens, fcm.Message{
+				Title: "noticord",
+				Body:  "テスト通知です 🔔",
+				Data:  map[string]string{"url": "/"},
+			}) {
+				if res.Unregistered {
+					_ = db.DeleteFCMTokenByValue(s.db, res.Token)
+				}
+				if res.Err == nil && res.Status < 400 {
+					fcmSent++
+				}
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"sent": sent, "subscriptions": len(subs), "results": results,
+		"fcm_sent": fcmSent, "fcm_devices": fcmDevices,
 	})
 }
 
