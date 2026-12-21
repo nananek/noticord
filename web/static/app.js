@@ -679,7 +679,7 @@ function renderCodeBlock(lang, code) {
   const bar = (lang || collapsible)
     ? `<div class="codeblock-bar"><span class="codeblock-lang">${escapeHtml(lang || '')}</span>${
         collapsible
-          ? `<button type="button" class="codeblock-full">全文を表示（全 ${lines.length} 行）</button>`
+          ? `<button type="button" class="codeblock-full" aria-haspopup="dialog">全文を表示（全 ${lines.length} 行）</button>`
           : ''}</div>`
     : '';
   // 行番号と本文を同じ行ボックス(flex の行)に置く。別要素に分けると、
