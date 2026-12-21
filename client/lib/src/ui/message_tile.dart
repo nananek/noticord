@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/models.dart';
 import '../theme.dart';
 import 'component_buttons.dart';
-import 'discord_timestamp.dart';
+import 'message_content.dart';
 import 'embed_card.dart';
 
 /// Formats unix seconds for the timeline header (`yyyy/MM/dd HH:mm:ss`).
@@ -73,7 +73,10 @@ class MessageTile extends StatelessWidget {
                         padding: const EdgeInsets.only(left: 8),
                         child: Text(
                           time,
-                          style: const TextStyle(fontSize: 14, color: NoticordColors.muted),
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: NoticordColors.muted,
+                          ),
                         ),
                       ),
                     if (message.editedAt > 0)
@@ -81,7 +84,10 @@ class MessageTile extends StatelessWidget {
                         padding: EdgeInsets.only(left: 8),
                         child: Text(
                           '編集済み',
-                          style: TextStyle(fontSize: 14, color: NoticordColors.muted),
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: NoticordColors.muted,
+                          ),
                         ),
                       ),
                   ],
@@ -89,14 +95,7 @@ class MessageTile extends StatelessWidget {
                 if (message.content.trim().isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      renderDiscordTimestamps(message.content),
-                      style: const TextStyle(
-                        fontSize: 16,
-                        height: 1.6,
-                        color: NoticordColors.fg,
-                      ),
-                    ),
+                    child: MessageContent(content: message.content),
                   ),
                 for (final embed in embeds) EmbedCard(embed: embed),
                 if (message.components.isNotEmpty)
