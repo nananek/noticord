@@ -1201,10 +1201,18 @@ func (s *server) apiInteractionCallback(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 	case 9: // MODAL
-		// モーダル応答は受け付けて記録する。表示は PWA 側の対象外。
+		// モーダル応答を記録し、開いている画面へ broker 経由で届ける。
 		if err := db.UpdateInteractionResponse(s.db, i.ID, "modal", cb.Type, string(cb.Data), i.OriginalMessageID); err != nil {
 			writeDiscordError(w, http.StatusInternalServerError, 0, "Internal Server Error")
 			return
+		}
+		var modal any
+		if err := json.Unmarshal(cb.Data, &modal); err == nil {
+			s.broker.Publish(broker.Event{Type: "modal", ChannelID: i.ChannelID, Data: map[string]any{
+				"interaction_id": i.ID,
+				"message_id":     strconv.FormatInt(i.MessageID, 10),
+				"modal":          modal,
+			}})
 		}
 	default:
 		writeDiscordValidation(w, "Invalid Form Body", nil)
@@ -1471,4 +1479,147 @@ func (s *server) interactMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// submitModal はモーダルへの入力を Bot へ MODAL_SUBMIT（type 5）として届ける。
+// パスの ID はモーダル応答を記録した元の interaction を指す。クライアントからは
+// 値だけ（custom_id → 値）を受け取り、components の組み立てと検証は、サーバーに
+// 保存したモーダル定義を正としてここで行う。
+func (s *server) submitModal(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Values map[string]string `json:"values"`
+	}
+	if err := decodeJSON(w, r, &body, maxSmallBody); err != nil {
+		return
+	}
+	i, err := db.GetInteraction(s.db, r.PathValue("id"))
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if i == nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "interaction_not_found"})
+		return
+	}
+	now := s.now()
+	if now.Unix() > i.ExpiresAt {
+		writeJSON(w, http.StatusGone, map[string]any{"error": "interaction_expired"})
+		return
+	}
+	modalCustomID, components, err := modalSubmitComponents(i.ResponseData, body.Values)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
+	}
+	hub := s.botHub()
+	if hub == nil || !hub.Connected() {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "bot_not_connected"})
+		return
+	}
+	claimed, err := db.ClaimModalInteraction(s.db, i.ID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if !claimed {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "interaction_not_modal"})
+		return
+	}
+	// 配送に失敗したら claim を戻し、再送信できるようにする。
+	release := func() { _ = db.SetInteractionStatus(s.db, i.ID, "modal") }
+	token := randToken()
+	rec := db.Interaction{
+		ID:            snowflake.Next(),
+		TokenHash:     hashToken(token),
+		ApplicationID: i.ApplicationID,
+		GuildID:       i.GuildID,
+		ChannelID:     i.ChannelID,
+		MessageID:     i.MessageID,
+		UserID:        i.UserID,
+		CustomID:      modalCustomID,
+		Status:        "pending",
+		ResponseData:  "{}",
+		CreatedAt:     now.Unix(),
+		ExpiresAt:     now.Add(interactionTTL).Unix(),
+	}
+	if err := db.CreateInteraction(s.db, rec); err != nil {
+		release()
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	objs, err := s.objectsForBot(r, s.botByID(i.ApplicationID))
+	if err != nil {
+		_ = db.DeleteInteraction(s.db, rec.ID)
+		release()
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	msg, _ := db.GetMessage(s.db, i.MessageID)
+	payload := objs.ModalSubmitPayload(rec, token, msg, components)
+	if hub.DispatchToBot("INTERACTION_CREATE", i.ApplicationID, payload) == 0 {
+		_ = db.DeleteInteraction(s.db, rec.ID)
+		release()
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "bot_not_connected"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// modalSubmitComponents は保存済みのモーダル定義とクライアントからの値を
+// 突き合わせ、MODAL_SUBMIT 用の components を組み立てる。必須・最小長・最大長
+// （文字数）の検証もここで行い、違反は機械可読なエラー文字列で返す。
+func modalSubmitComponents(definition string, values map[string]string) (string, []any, error) {
+	var def struct {
+		CustomID   string `json:"custom_id"`
+		Components []struct {
+			Type       int `json:"type"`
+			Components []struct {
+				Type      int    `json:"type"`
+				CustomID  string `json:"custom_id"`
+				Required  bool   `json:"required"`
+				MinLength *int   `json:"min_length"`
+				MaxLength *int   `json:"max_length"`
+			} `json:"components"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal([]byte(definition), &def); err != nil || def.CustomID == "" {
+		return "", nil, errors.New("invalid_modal_definition")
+	}
+	rows := make([]any, 0, len(def.Components))
+	for _, row := range def.Components {
+		if row.Type != 1 {
+			return "", nil, errors.New("unsupported_component")
+		}
+		comps := make([]any, 0, len(row.Components))
+		for _, c := range row.Components {
+			v := values[c.CustomID]
+			switch c.Type {
+			case 4: // TEXT_INPUT
+				if c.Required && v == "" {
+					return "", nil, errors.New("missing_required")
+				}
+				n := utf8.RuneCountInString(v)
+				if c.MinLength != nil && n < *c.MinLength {
+					return "", nil, errors.New("value_too_short")
+				}
+				if c.MaxLength != nil && n > *c.MaxLength {
+					return "", nil, errors.New("value_too_long")
+				}
+				comps = append(comps, map[string]any{"type": 4, "custom_id": c.CustomID, "value": v})
+			case 3: // STRING_SELECT
+				if c.Required && v == "" {
+					return "", nil, errors.New("missing_required")
+				}
+				vals := []string{}
+				if v != "" {
+					vals = []string{v}
+				}
+				comps = append(comps, map[string]any{"type": 3, "custom_id": c.CustomID, "values": vals})
+			default:
+				return "", nil, errors.New("unsupported_component")
+			}
+		}
+		rows = append(rows, map[string]any{"type": 1, "components": comps})
+	}
+	return def.CustomID, rows, nil
 }

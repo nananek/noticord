@@ -418,6 +418,17 @@ func SetInteractionStatus(d *sql.DB, id, status string) error {
 	return err
 }
 
+// ClaimModalInteraction はモーダル表示済みの interaction を送信済みへ原子的に
+// 遷移させる。既に送信済み・別状態の場合は false を返す（二重送信の防止）。
+func ClaimModalInteraction(d *sql.DB, id string) (bool, error) {
+	res, err := d.Exec("UPDATE bot_interactions SET status='modal_submitted' WHERE id=? AND status='modal'", id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
 func DeleteInteraction(d *sql.DB, id string) error {
 	_, err := d.Exec("DELETE FROM bot_interactions WHERE id=?", id)
 	return err
