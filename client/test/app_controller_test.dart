@@ -15,7 +15,6 @@ class _Harness {
     required this.store,
     required this.browser,
     required this.notifications,
-    required this.foreground,
     required this.controller,
     required this.mock,
   });
@@ -23,7 +22,6 @@ class _Harness {
   final InMemorySessionStore store;
   final FakeBrowser browser;
   final FakeNotifier notifications;
-  final FakeForegroundService foreground;
   final AppController controller;
   final RecordingMockClient mock;
 }
@@ -37,7 +35,6 @@ _Harness _buildHarness({
   final sessionStore = store ?? InMemorySessionStore();
   final fakeBrowser = browser ?? FakeBrowser();
   final notifications = FakeNotifier();
-  final foreground = FakeForegroundService();
   final mock = RecordingMockClient((request) async {
     switch (request.url.path) {
       case '/api/app-auth/exchange':
@@ -63,7 +60,6 @@ _Harness _buildHarness({
   final controller = AppController(
     auth: auth,
     notifications: notifications,
-    foregroundService: foreground,
     browser: fakeBrowser,
     createApi: (session) => ApiClient(
       baseUrl: session.baseUrl,
@@ -76,7 +72,6 @@ _Harness _buildHarness({
     store: sessionStore,
     browser: fakeBrowser,
     notifications: notifications,
-    foreground: foreground,
     controller: controller,
     mock: mock,
   );
@@ -102,7 +97,6 @@ void main() {
     expect(h.controller.phase, AppPhase.connect);
     expect(h.controller.chat, isNull);
     expect(h.notifications.initializeCalls, 1);
-    expect(h.foreground.starts, 0);
   });
 
   test('initialize with a stored session opens the chat', () async {
@@ -120,7 +114,6 @@ void main() {
     expect(h.controller.phase, AppPhase.home);
     expect(h.controller.chat?.selected?.name, 'general');
     expect(h.controller.chat?.messages.single.content, 'hello');
-    expect(h.foreground.running, isTrue);
     final channelsRequest = h.mock.requests.firstWhere((r) => r.url.path == '/api/channels');
     expect(channelsRequest.headers['Authorization'], 'Bearer stored-token');
   });
@@ -158,7 +151,6 @@ void main() {
     expect(h.controller.session?.deviceId, 'device-1');
     expect(h.store.session?.token, 'fresh-token');
     expect(h.store.pending, isNull);
-    expect(h.foreground.running, isTrue);
     final exchange = h.mock.requests.firstWhere((r) => r.url.path == '/api/app-auth/exchange');
     expect(jsonDecode(exchange.body), {'code': 'one-time'});
     final channelsRequest = h.mock.requests.firstWhere((r) => r.url.path == '/api/channels');
@@ -178,7 +170,6 @@ void main() {
     expect(h.controller.phase, AppPhase.home);
     expect(h.controller.session?.token, 'cold-start-token');
     expect(h.notifications.initializeCalls, 1);
-    expect(h.foreground.starts, 1);
   });
 
   test('concurrent initialize and deep link activates the session once', () async {
@@ -199,7 +190,6 @@ void main() {
     expect(h.controller.phase, AppPhase.home);
     expect(h.controller.session?.token, 'concurrent-token');
     expect(h.notifications.initializeCalls, 1);
-    expect(h.foreground.starts, 1);
   });
 
   test('saved base URL is restored on the connect screen and kept after logout', () async {
@@ -257,7 +247,7 @@ void main() {
     expect(h.controller.error, isNull);
   });
 
-  test('logout discards the token and stops the foreground service', () async {
+  test('logout discards the token', () async {
     final store = InMemorySessionStore()
       ..session = const StoredSession(
         baseUrl: 'https://noticord.example',
@@ -275,8 +265,6 @@ void main() {
     expect(h.controller.chat, isNull);
     expect(h.controller.session, isNull);
     expect(h.store.session, isNull);
-    expect(h.foreground.running, isFalse);
-    expect(h.foreground.stops, 1);
   });
 
   test('an expired token returns to the connect screen with a message', () async {
@@ -296,6 +284,5 @@ void main() {
     expect(h.controller.session, isNull);
     expect(h.store.session, isNull);
     expect(h.controller.error, contains('有効期限'));
-    expect(h.foreground.running, isFalse);
   });
 }

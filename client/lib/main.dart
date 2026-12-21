@@ -9,7 +9,6 @@ import 'src/auth/auth_repository.dart';
 import 'src/auth/session_store.dart';
 import 'src/notifications/notification_service.dart';
 import 'src/platform/external_browser.dart';
-import 'src/platform/foreground_service.dart';
 import 'src/realtime/realtime_client.dart';
 
 void main() {
@@ -25,7 +24,6 @@ void main() {
   final controller = AppController(
     auth: auth,
     notifications: FlutterLocalNotifier(),
-    foregroundService: AndroidForegroundConnectionService(),
     browser: browser,
     createApi: (session) => ApiClient(
       baseUrl: session.baseUrl,

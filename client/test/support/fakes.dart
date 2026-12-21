@@ -6,7 +6,6 @@ import 'package:noticord_client/src/auth/session_store.dart';
 import 'package:noticord_client/src/models/models.dart';
 import 'package:noticord_client/src/notifications/notification_service.dart';
 import 'package:noticord_client/src/platform/external_browser.dart';
-import 'package:noticord_client/src/platform/foreground_service.dart';
 
 http.Response jsonResponse(Object? body, {int status = 200}) {
   return http.Response.bytes(
@@ -82,23 +81,6 @@ class FakeNotifier implements LocalNotifier {
   }
 }
 
-class FakeForegroundService implements ForegroundConnectionService {
-  int starts = 0;
-  int stops = 0;
-  bool running = false;
-
-  @override
-  Future<void> start() async {
-    starts++;
-    running = true;
-  }
-
-  @override
-  Future<void> stop() async {
-    stops++;
-    running = false;
-  }
-}
 
 class RecordingMockClient {
   RecordingMockClient(this.handler);

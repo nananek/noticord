@@ -8,7 +8,6 @@ import 'auth/session_store.dart';
 import 'chat/chat_controller.dart';
 import 'notifications/notification_service.dart';
 import 'platform/external_browser.dart';
-import 'platform/foreground_service.dart';
 import 'realtime/sse.dart';
 
 enum AppPhase { restoring, connect, waitingForBrowser, home }
@@ -18,7 +17,6 @@ class AppController extends ChangeNotifier {
   AppController({
     required this.auth,
     required this.notifications,
-    required this.foregroundService,
     required this.browser,
     required this.createApi,
     required this.createEvents,
@@ -26,7 +24,6 @@ class AppController extends ChangeNotifier {
 
   final AuthRepository auth;
   final LocalNotifier notifications;
-  final ForegroundConnectionService foregroundService;
   final ExternalBrowser browser;
   final ApiClient Function(StoredSession session) createApi;
   final Stream<RealtimeEvent> Function(StoredSession session, ApiClient api) createEvents;
@@ -143,12 +140,6 @@ class AppController extends ChangeNotifier {
     _notify();
     previous?.dispose();
     await controller.start();
-    if (_disposed || chat != controller || phase != AppPhase.home) return;
-    try {
-      await foregroundService.start();
-    } catch (_) {
-      // Foreground service is Android-only; failure does not block chat.
-    }
   }
 
   /// Logs out by discarding the device token stored on this device.
@@ -156,9 +147,6 @@ class AppController extends ChangeNotifier {
     final previous = chat;
     chat = null;
     previous?.dispose();
-    try {
-      await foregroundService.stop();
-    } catch (_) {}
     try {
       await auth.logout();
     } catch (_) {}
@@ -174,9 +162,6 @@ class AppController extends ChangeNotifier {
     final previous = chat;
     chat = null;
     previous?.dispose();
-    try {
-      await foregroundService.stop();
-    } catch (_) {}
     try {
       await auth.logout();
     } catch (_) {}
