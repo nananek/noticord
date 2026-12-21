@@ -901,6 +901,19 @@
     </div>
   </div>
 
+  <!-- インタラクションのモーダル（Bot からの質問フォーム） -->
+  <div id="interactionModal" class="modal-bg hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="interactionModalTitle">
+      <h2 id="interactionModalTitle"></h2>
+      <div id="interactionModalFields"></div>
+      <p id="interactionModalError" class="error-text hidden" role="alert"></p>
+      <div class="row wrap actions-end">
+        <button type="button" class="ghost" data-close-modal data-i18n="common.cancel">キャンセル</button>
+        <button id="interactionModalSubmit" type="button" data-i18n="modal.submit">送信</button>
+      </div>
+    </div>
+  </div>
+
   <!-- チャンネル設定モーダル -->
   <div id="settingsModal" class="modal-bg hidden">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="setTitle">

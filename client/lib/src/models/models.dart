@@ -309,3 +309,113 @@ class Message {
     return parts.join('\n');
   }
 }
+
+/// One selectable option of a string select inside a modal.
+class ModalOption {
+  const ModalOption({required this.label, required this.value});
+
+  factory ModalOption.fromJson(Map<String, dynamic> json) {
+    return ModalOption(
+      label: _asString(json['label']),
+      value: _asString(json['value']),
+    );
+  }
+
+  final String label;
+  final String value;
+}
+
+/// One input field of a modal: a text input (type 4) or a string select
+/// (type 3), flattened out of its action row.
+class ModalField {
+  const ModalField({
+    required this.type,
+    required this.customId,
+    required this.label,
+    required this.style,
+    required this.required,
+    required this.placeholder,
+    required this.value,
+    required this.minLength,
+    required this.maxLength,
+    required this.options,
+  });
+
+  factory ModalField.fromJson(Map<String, dynamic> json) {
+    return ModalField(
+      type: _asInt(json['type']),
+      customId: _asString(json['custom_id']),
+      label: _asString(json['label']),
+      style: _asInt(json['style']),
+      required: _asBool(json['required']),
+      placeholder: _asString(json['placeholder']),
+      value: _asString(json['value']),
+      minLength: json['min_length'] is num
+          ? (json['min_length'] as num).toInt()
+          : null,
+      maxLength: json['max_length'] is num
+          ? (json['max_length'] as num).toInt()
+          : null,
+      options: [
+        for (final o in _asList(json['options']))
+          if (o is Map) ModalOption.fromJson(_asMap(o)),
+      ],
+    );
+  }
+
+  final int type;
+  final String customId;
+  final String label;
+  final int style;
+  final bool required;
+  final String placeholder;
+  final String value;
+  final int? minLength;
+  final int? maxLength;
+  final List<ModalOption> options;
+
+  bool get isTextInput => type == 4;
+  bool get isSelect => type == 3;
+  bool get isParagraph => style == 2;
+}
+
+/// A modal definition delivered by a bot as an interaction response
+/// (type 9), with its fields flattened out of the action rows.
+class ModalDefinition {
+  const ModalDefinition({
+    required this.customId,
+    required this.title,
+    required this.fields,
+  });
+
+  factory ModalDefinition.fromJson(Map<String, dynamic> json) {
+    final fields = <ModalField>[];
+    for (final row in _asList(json['components'])) {
+      if (row is! Map) continue;
+      for (final item in _asList(_asMap(row)['components'])) {
+        if (item is Map) {
+          fields.add(ModalField.fromJson(_asMap(item)));
+        }
+      }
+    }
+    return ModalDefinition(
+      customId: _asString(json['custom_id']),
+      title: _asString(json['title']),
+      fields: fields,
+    );
+  }
+
+  final String customId;
+  final String title;
+  final List<ModalField> fields;
+}
+
+/// A modal delivered to this client over SSE, waiting for user input.
+class ModalRequest {
+  const ModalRequest({required this.interactionId, required this.definition});
+
+  /// The id of the original interaction that produced the modal. The submit
+  /// endpoint is addressed by this id.
+  final String interactionId;
+  final ModalDefinition definition;
+}
