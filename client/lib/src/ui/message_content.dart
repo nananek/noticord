@@ -171,51 +171,56 @@ class CodeBlockView extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           for (var i = 0; i < rows.length; i++)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (multiLine)
-                  Container(
-                    width: numWidth,
-                    padding: const EdgeInsets.only(right: 12),
-                    margin: const EdgeInsets.only(right: 12),
-                    decoration: const BoxDecoration(
-                      border: Border(
-                        right: BorderSide(color: NoticordColors.line),
-                      ),
-                    ),
-                    child: Text(
-                      '${i + 1}',
-                      textAlign: TextAlign.right,
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 13,
-                        height: 20 / 13,
-                        color: NoticordColors.muted,
-                      ),
-                    ),
-                  ),
-                Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      left: multiLine ? 0 : 12,
-                      right: 12,
-                    ),
-                    child: Text(
-                      rows[i].isEmpty ? ' ' : rows[i],
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 13,
-                        height: 20 / 13,
-                        color: NoticordColors.fg,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            _lineRow(i, rows[i], multiLine, numWidth),
         ],
       ),
+    );
+  }
+
+  /// One numbered source line.
+  Widget _lineRow(int i, String row, bool multiLine, double numWidth) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (multiLine)
+          Container(
+            width: numWidth,
+            padding: const EdgeInsets.only(right: 12),
+            margin: const EdgeInsets.only(right: 12),
+            decoration: const BoxDecoration(
+              border: Border(
+                right: BorderSide(color: NoticordColors.line),
+              ),
+            ),
+            child: Text(
+              '${i + 1}',
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 13,
+                height: 20 / 13,
+                color: NoticordColors.muted,
+              ),
+            ),
+          ),
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: multiLine ? 0 : 12,
+              right: 12,
+            ),
+            child: Text(
+              row.isEmpty ? ' ' : row,
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 13,
+                height: 20 / 13,
+                color: NoticordColors.fg,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -262,8 +267,11 @@ class CodeBlockView extends StatelessWidget {
                 ),
               ),
               Flexible(
-                child: SingleChildScrollView(
-                  child: _linesPadding(lines, multiLine, numWidth),
+                child: ListView.builder(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  itemCount: lines.length,
+                  itemBuilder: (context, i) =>
+                      _lineRow(i, lines[i], multiLine, numWidth),
                 ),
               ),
             ],
