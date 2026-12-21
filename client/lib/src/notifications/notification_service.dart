@@ -5,7 +5,15 @@ import '../models/models.dart';
 /// Presents local notifications for new messages received over SSE.
 abstract class LocalNotifier {
   Future<void> initialize();
-  Future<void> showMessage({required String channelName, required Message message});
+  Future<void> showMessage({
+    required String channelId,
+    required String channelName,
+    required Message message,
+  });
+
+  /// Dismisses every notification shown for the channel, e.g. once the
+  /// user has opened it.
+  Future<void> cancelForChannel(String channelId);
 }
 
 class FlutterLocalNotifier implements LocalNotifier {
@@ -15,6 +23,7 @@ class FlutterLocalNotifier implements LocalNotifier {
   final FlutterLocalNotificationsPlugin _plugin;
   bool _initialized = false;
   int _nextId = 1000;
+  final Map<String, List<int>> _idsByChannel = {};
 
   static const _channelId = 'noticord_messages';
   static const _channelName = '新着メッセージ';
@@ -23,7 +32,7 @@ class FlutterLocalNotifier implements LocalNotifier {
   Future<void> initialize() async {
     if (_initialized) return;
     const settings = InitializationSettings(
-      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      android: AndroidInitializationSettings('@drawable/ic_stat_noticord'),
       linux: LinuxInitializationSettings(defaultActionName: 'Open'),
     );
     try {
@@ -38,7 +47,11 @@ class FlutterLocalNotifier implements LocalNotifier {
   }
 
   @override
-  Future<void> showMessage({required String channelName, required Message message}) async {
+  Future<void> showMessage({
+    required String channelId,
+    required String channelName,
+    required Message message,
+  }) async {
     if (!_initialized) await initialize();
     if (!_initialized) return;
     var body = message.notificationBody.trim();
@@ -54,15 +67,30 @@ class FlutterLocalNotifier implements LocalNotifier {
       ),
       linux: LinuxNotificationDetails(),
     );
+    final id = _nextId++;
+    _idsByChannel.putIfAbsent(channelId, () => []).add(id);
     try {
       await _plugin.show(
-        id: _nextId++,
+        id: id,
         title: '#$channelName',
         body: body,
         notificationDetails: details,
       );
     } catch (_) {
       // Ignore platform notification failures.
+    }
+  }
+
+  @override
+  Future<void> cancelForChannel(String channelId) async {
+    final ids = _idsByChannel.remove(channelId);
+    if (ids == null || ids.isEmpty) return;
+    for (final id in ids) {
+      try {
+        await _plugin.cancel(id: id);
+      } catch (_) {
+        // Ignore platform notification failures.
+      }
     }
   }
 }

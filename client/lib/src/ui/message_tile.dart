@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/models.dart';
 import '../theme.dart';
 import 'component_buttons.dart';
+import 'discord_timestamp.dart';
 import 'embed_card.dart';
 
 /// Formats unix seconds for the timeline header (`yyyy/MM/dd HH:mm:ss`).
@@ -89,7 +90,7 @@ class MessageTile extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
-                      message.content,
+                      renderDiscordTimestamps(message.content),
                       style: const TextStyle(
                         fontSize: 16,
                         height: 1.6,
