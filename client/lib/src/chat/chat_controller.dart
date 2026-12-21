@@ -115,6 +115,7 @@ class ChatController extends ChangeNotifier {
   }
 
   Future<void> selectChannel(Channel channel) async {
+    unawaited(_cancelNotifications(channel.id));
     if (selected?.id == channel.id) {
       unread[channel.id] = 0;
       _notify();
@@ -222,7 +223,21 @@ class ChatController extends ChangeNotifier {
     final notifier = notifications;
     if (notifier == null) return;
     try {
-      await notifier.showMessage(channelName: channelName, message: message);
+      await notifier.showMessage(
+        channelId: message.channelId,
+        channelName: channelName,
+        message: message,
+      );
+    } catch (_) {
+      // Notifications are best-effort.
+    }
+  }
+
+  Future<void> _cancelNotifications(String channelId) async {
+    final notifier = notifications;
+    if (notifier == null) return;
+    try {
+      await notifier.cancelForChannel(channelId);
     } catch (_) {
       // Notifications are best-effort.
     }
