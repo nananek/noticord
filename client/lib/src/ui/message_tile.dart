@@ -1,5 +1,3 @@
-import 'package:material_ui/material_ui.dart';
-
 import '../models/models.dart';
 import '../theme.dart';
 import 'component_buttons.dart';
@@ -34,27 +32,14 @@ class MessageTile extends StatelessWidget {
     final embeds = message.embeds.where((embed) => !embed.isEmpty).toList();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Stack(
         children: [
-          CircleAvatar(
-            radius: 20,
-            backgroundColor: NoticordColors.accentSoft,
-            child: Text(
-              message.initial,
-              style: const TextStyle(
-                color: NoticordColors.accent,
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 56),
+                child: Row(
                   children: [
                     Flexible(
                       child: Text(
@@ -92,20 +77,44 @@ class MessageTile extends StatelessWidget {
                       ),
                   ],
                 ),
-                if (message.content.trim().isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: MessageContent(content: message.content),
-                  ),
-                for (final embed in embeds) EmbedCard(embed: embed),
-                if (message.components.isNotEmpty)
-                  ComponentButtons(
-                    messageId: message.id,
-                    rows: message.components,
-                    onInteract: onInteract,
-                    onOpenUrl: onOpenUrl,
-                  ),
-              ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(left: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (message.content.trim().isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: MessageContent(content: message.content),
+                      ),
+                    for (final embed in embeds) EmbedCard(embed: embed),
+                    if (message.components.isNotEmpty)
+                      ComponentButtons(
+                        messageId: message.id,
+                        rows: message.components,
+                        onInteract: onInteract,
+                        onOpenUrl: onOpenUrl,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          Positioned(
+            left: 0,
+            top: 0,
+            child: CircleAvatar(
+              radius: 20,
+              backgroundColor: NoticordColors.accentSoft,
+              child: Text(
+                message.initial,
+                style: const TextStyle(
+                  color: NoticordColors.accent,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ),
         ],
