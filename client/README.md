@@ -16,8 +16,8 @@ noticord のクライアントアプリです。対象プラットフォーム�
 - メッセージ一覧(本文、embed のタイトル・説明、時刻、編集済み表示)
 - ボタン components の表示と押下(`POST /api/messages/{id}/interact`、body は `{"custom_id": "..."}`)
 - リアルタイム更新: `GET /api/events` への SSE 接続(Bearer 認証、指数バックオフで自動再接続)
-- 新着メッセージのローカル通知(FCM / Firebase は不使用)
-- Android はフォアグラウンドサービスで SSE 接続を維持
+- 新着メッセージの通知(前面では SSE のローカル通知、背面・終了時は FCM)
+- Android の SSE はアプリが前面にある間だけ接続し、背面では切断する
 
 ## サーバーとの契約
 
@@ -48,13 +48,12 @@ SSE は `data: {"type": "message"|"update"|"delete", "channel_id": "...", "data"
 
 ## 通知と接続維持
 
-- 通知は FCM を使わず、SSE の `message` イベントでローカル通知を表示します
-  (`flutter_local_notifications`)。
-- Android では `SseForegroundService`(Kotlin)を起動し、データ同期型の
-  フォアグラウンドサービスとしてプロセスを維持します。Dart 側からは
-  MethodChannel `work.chromoly.noticord/foreground_service` で start/stop します。
-- `AndroidManifest.xml` に `POST_NOTIFICATIONS`、`FOREGROUND_SERVICE`、
-  `FOREGROUND_SERVICE_DATA_SYNC`、`INTERNET` を宣言しています。
+- 通知は、アプリが前面にあるときは SSE の `message` イベントでローカル通知を
+  表示し(`flutter_local_notifications`)、背面・終了時は FCM で届けます。
+- SSE は前面にいるときだけ接続します。背面へ移ると購読を取り消して接続を
+  閉じ、前面へ戻るとチャンネルと表示中チャンネルのメッセージを取り直して
+  から再購読します。フォアグラウンドサービスによる接続維持は行いません。
+- `AndroidManifest.xml` に `POST_NOTIFICATIONS`、`INTERNET` を宣言しています。
 - 再接続は指数バックオフ(初期 1 秒、倍々、上限 30 秒)で行い、401 のときは
   再接続せずログイン画面へ戻します。
 

@@ -21,8 +21,9 @@ String? fcmChannelIdFromData(Map<String, dynamic> data) {
 /// forwards notification taps as channel ids.
 ///
 /// When the build has no `google-services.json`, Firebase cannot be
-/// initialized; [start] then leaves [available] false and the app
-/// keeps working with SSE notifications only.
+/// initialized; [start] then leaves [available] false. SSE is only
+/// connected while the app is in the foreground, so such builds have
+/// no background delivery path.
 class FcmService {
   FcmService({required this.notifier});
 

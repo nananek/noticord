@@ -20,7 +20,6 @@ AppController _controller(_FakeHttp http) {
   return AppController(
     auth: AuthRepository(store: store, browser: browser, httpClient: http.client),
     notifications: FakeNotifier(),
-    foregroundService: FakeForegroundService(),
     browser: browser,
     createApi: (session) => ApiClient(
       baseUrl: session.baseUrl,

@@ -17,14 +17,20 @@ class NoticordApp extends StatefulWidget {
   State<NoticordApp> createState() => _NoticordAppState();
 }
 
-class _NoticordAppState extends State<NoticordApp> {
+class _NoticordAppState extends State<NoticordApp> with WidgetsBindingObserver {
   StreamSubscription<Uri>? _linkSubscription;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     unawaited(widget.controller.initialize());
     _listenLinks();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    widget.controller.handleLifecycleState(state);
   }
 
   void _listenLinks() {
@@ -46,6 +52,7 @@ class _NoticordAppState extends State<NoticordApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _linkSubscription?.cancel();
     widget.controller.dispose();
     super.dispose();

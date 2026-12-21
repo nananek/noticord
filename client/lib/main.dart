@@ -10,7 +10,6 @@ import 'src/auth/session_store.dart';
 import 'src/notifications/fcm_service.dart';
 import 'src/notifications/notification_service.dart';
 import 'src/platform/external_browser.dart';
-import 'src/platform/foreground_service.dart';
 import 'src/realtime/realtime_client.dart';
 
 void main() {
@@ -28,7 +27,6 @@ void main() {
     auth: auth,
     notifications: notifier,
     fcm: FcmService(notifier: notifier),
-    foregroundService: AndroidForegroundConnectionService(),
     browser: browser,
     createApi: (session) => ApiClient(
       baseUrl: session.baseUrl,

@@ -76,7 +76,7 @@ void main() {
     final chat = ChatController(
       api: ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client),
       notifications: notifier,
-      events: events.stream,
+      eventStreamFactory: () => events.stream,
     );
     addTearDown(() async {
       chat.dispose();
@@ -151,7 +151,7 @@ void main() {
     final events = StreamController<RealtimeEvent>();
     final chat = ChatController(
       api: ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client),
-      events: events.stream,
+      eventStreamFactory: () => events.stream,
     );
     addTearDown(() async {
       chat.dispose();
