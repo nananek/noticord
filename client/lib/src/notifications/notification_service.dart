@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_local_notifications/flutter_local_notifications.dart' hide Message;
 
 import '../models/models.dart';
@@ -14,6 +16,14 @@ abstract class LocalNotifier {
   /// Dismisses every notification shown for the channel, e.g. once the
   /// user has opened it.
   Future<void> cancelForChannel(String channelId);
+
+  /// Channel ids from notifications the user tapped while the app was
+  /// running.
+  Stream<String> get channelTaps;
+
+  /// Returns the channel id of the notification that launched the app,
+  /// consuming it. Null when the app was not launched from a notification.
+  Future<String?> takeLaunchChannelId();
 }
 
 class FlutterLocalNotifier implements LocalNotifier {
@@ -24,6 +34,18 @@ class FlutterLocalNotifier implements LocalNotifier {
   bool _initialized = false;
   int _nextId = 1000;
   final Map<String, List<int>> _idsByChannel = {};
+  final StreamController<String> _taps = StreamController<String>.broadcast();
+  String? _launchChannelId;
+
+  @override
+  Stream<String> get channelTaps => _taps.stream;
+
+  @override
+  Future<String?> takeLaunchChannelId() async {
+    final id = _launchChannelId;
+    _launchChannelId = null;
+    return id;
+  }
 
   static const _channelId = 'noticord_messages';
   static const _channelName = '新着メッセージ';
@@ -36,8 +58,23 @@ class FlutterLocalNotifier implements LocalNotifier {
       linux: LinuxInitializationSettings(defaultActionName: 'Open'),
     );
     try {
-      await _plugin.initialize(settings: settings);
+      await _plugin.initialize(
+        settings: settings,
+        onDidReceiveNotificationResponse: (response) {
+          final payload = response.payload;
+          if (payload != null && payload.isNotEmpty) {
+            _taps.add(payload);
+          }
+        },
+      );
       _initialized = true;
+      final launch = await _plugin.getNotificationAppLaunchDetails();
+      if (launch?.didNotificationLaunchApp ?? false) {
+        final payload = launch?.notificationResponse?.payload;
+        if (payload != null && payload.isNotEmpty) {
+          _launchChannelId = payload;
+        }
+      }
       await _plugin
           .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
           ?.requestNotificationsPermission();
@@ -75,6 +112,7 @@ class FlutterLocalNotifier implements LocalNotifier {
         title: '#$channelName',
         body: body,
         notificationDetails: details,
+        payload: channelId,
       );
     } catch (_) {
       // Ignore platform notification failures.

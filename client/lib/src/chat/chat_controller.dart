@@ -33,6 +33,7 @@ class ChatController extends ChangeNotifier {
   String? loadMessageError;
 
   StreamSubscription<RealtimeEvent>? _eventSub;
+  StreamSubscription<String>? _tapSub;
   bool _disposed = false;
   bool _stopped = false;
 
@@ -64,12 +65,34 @@ class ChatController extends ChangeNotifier {
   }
 
   /// Loads channels/groups, opens the first channel and starts SSE updates.
+  /// When the app was launched by tapping a notification, that
+  /// notification's channel is opened instead of the first channel.
   Future<void> start() async {
     await refreshChannels();
     if (_stopped) return;
+    _subscribeTaps();
+    final launchId = await notifications?.takeLaunchChannelId();
+    if (launchId != null) {
+      final target = _channelById(launchId);
+      if (target != null && target.id != selected?.id) {
+        await selectChannel(target);
+        _subscribeEvents();
+        return;
+      }
+    }
     final current = selected;
     if (current != null) await _loadMessages(current);
     _subscribeEvents();
+  }
+
+  void _subscribeTaps() {
+    final notifier = notifications;
+    if (notifier == null || _tapSub != null) return;
+    _tapSub = notifier.channelTaps.listen((channelId) {
+      if (_disposed || _stopped) return;
+      final target = _channelById(channelId);
+      if (target != null) unawaited(selectChannel(target));
+    });
   }
 
   Future<void> refreshChannels() async {
@@ -284,6 +307,7 @@ class ChatController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _tapSub?.cancel();
     _disposed = true;
     _eventSub?.cancel();
     _eventSub = null;

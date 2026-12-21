@@ -237,4 +237,67 @@ void main() {
     expect(unauthorized, 1);
     expect(chat.channels, isEmpty);
   });
+
+  test('launching from a notification opens its channel instead of the first', () async {
+    final mock = RecordingMockClient((request) async {
+      switch (request.url.path) {
+        case '/api/channels':
+          return jsonResponse([
+            channelJson(id: 'c1', name: 'general'),
+            channelJson(id: 'c2', name: 'alerts'),
+          ]);
+        case '/api/groups':
+          return jsonResponse([]);
+        case '/api/channels/c2/messages':
+          return jsonResponse([messageJson(id: 9, channelId: 'c2', content: 'ping')]);
+        default:
+          return jsonResponse({'error': 'not found'}, status: 404);
+      }
+    });
+    final notifier = FakeNotifier()..launchChannelId = 'c2';
+    final chat = ChatController(
+      api: ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client),
+      notifications: notifier,
+    );
+
+    await chat.start();
+
+    expect(chat.selected?.id, 'c2');
+    expect(chat.messages.map((m) => m.id).toList(), ['9']);
+    expect(notifier.cancelledChannels, contains('c2'));
+  });
+
+  test('tapping a notification while running opens its channel', () async {
+    final mock = RecordingMockClient((request) async {
+      switch (request.url.path) {
+        case '/api/channels':
+          return jsonResponse([
+            channelJson(id: 'c1', name: 'general'),
+            channelJson(id: 'c2', name: 'alerts'),
+          ]);
+        case '/api/groups':
+          return jsonResponse([]);
+        case '/api/channels/c1/messages':
+          return jsonResponse([]);
+        case '/api/channels/c2/messages':
+          return jsonResponse([messageJson(id: 9, channelId: 'c2', content: 'ping')]);
+        default:
+          return jsonResponse({'error': 'not found'}, status: 404);
+      }
+    });
+    final notifier = FakeNotifier();
+    final chat = ChatController(
+      api: ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client),
+      notifications: notifier,
+    );
+
+    await chat.start();
+    expect(chat.selected?.id, 'c1');
+
+    notifier.taps.add('c2');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect(chat.selected?.id, 'c2');
+    expect(chat.messages.map((m) => m.id).toList(), ['9']);
+  });
 }
