@@ -60,4 +60,22 @@ void main() {
     expect(find.text('one liner'), findsOneWidget);
     expect(find.text('1'), findsNothing);
   });
+  testWidgets('long lines wrap instead of scrolling sideways', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 200,
+            child: CodeBlockView(
+              lang: '',
+              code: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nsecond line',
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(SingleChildScrollView), findsNothing);
+    final size = tester.getSize(find.byType(CodeBlockView));
+    expect(size.height, greaterThan(70));
+  });
 }

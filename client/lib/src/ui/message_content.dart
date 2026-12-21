@@ -157,39 +157,38 @@ class _CodeBlockViewState extends State<CodeBlockView> {
                 ],
               ),
             ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (var i = 0; i < visible.length; i++)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (multiLine)
-                          Container(
-                            width: numWidth,
-                            padding: const EdgeInsets.only(right: 12),
-                            margin: const EdgeInsets.only(right: 12),
-                            decoration: const BoxDecoration(
-                              border: Border(
-                                right: BorderSide(color: NoticordColors.line),
-                              ),
-                            ),
-                            child: Text(
-                              '${i + 1}',
-                              textAlign: TextAlign.right,
-                              style: const TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 13,
-                                height: 20 / 13,
-                                color: NoticordColors.muted,
-                              ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < visible.length; i++)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (multiLine)
+                        Container(
+                          width: numWidth,
+                          padding: const EdgeInsets.only(right: 12),
+                          margin: const EdgeInsets.only(right: 12),
+                          decoration: const BoxDecoration(
+                            border: Border(
+                              right: BorderSide(color: NoticordColors.line),
                             ),
                           ),
-                        Padding(
+                          child: Text(
+                            '${i + 1}',
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 13,
+                              height: 20 / 13,
+                              color: NoticordColors.muted,
+                            ),
+                          ),
+                        ),
+                      Expanded(
+                        child: Padding(
                           padding: EdgeInsets.only(
                             left: multiLine ? 0 : 12,
                             right: 12,
@@ -204,10 +203,10 @@ class _CodeBlockViewState extends State<CodeBlockView> {
                             ),
                           ),
                         ),
-                      ],
-                    ),
-                ],
-              ),
+                      ),
+                    ],
+                  ),
+              ],
             ),
           ),
         ],
