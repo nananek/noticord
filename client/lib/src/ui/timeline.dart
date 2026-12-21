@@ -23,6 +23,7 @@ class Timeline extends StatefulWidget {
 
 class _TimelineState extends State<Timeline> {
   final ScrollController _scroll = ScrollController();
+  bool _showJump = false;
   String? _lastSelectedId;
   int _lastMessageCount = 0;
   String? _lastMessageId;
@@ -31,6 +32,7 @@ class _TimelineState extends State<Timeline> {
   void initState() {
     super.initState();
     _snapshot();
+    _scroll.addListener(_onScroll);
     widget.chat.addListener(_onChatChanged);
   }
 
@@ -58,6 +60,22 @@ class _TimelineState extends State<Timeline> {
     _lastMessageId = chat.messages.isEmpty ? null : chat.messages.last.id;
   }
 
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final pos = _scroll.position;
+    final show = pos.maxScrollExtent - pos.pixels >= 120;
+    if (show != _showJump) setState(() => _showJump = show);
+  }
+
+  void _jumpToLatest() {
+    if (!_scroll.hasClients) return;
+    _scroll.animateTo(
+      _scroll.position.maxScrollExtent,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOut,
+    );
+  }
+
   void _onChatChanged() {
     final chat = widget.chat;
     final selectedId = chat.selected?.id;
@@ -68,7 +86,20 @@ class _TimelineState extends State<Timeline> {
     _lastSelectedId = selectedId;
     _lastMessageCount = count;
     _lastMessageId = lastId;
-    if (channelChanged || appended) _scrollToBottom();
+    if (channelChanged) {
+      if (_showJump) setState(() => _showJump = false);
+      _scrollToBottom();
+    } else if (appended) {
+      // Follow new messages only while the user is already at the
+      // bottom. When they are reading older messages, keep their
+      // place; the scroll listener offers the jump button instead.
+      if (!_scroll.hasClients) {
+        _scrollToBottom();
+      } else {
+        final pos = _scroll.position;
+        if (pos.maxScrollExtent - pos.pixels < 120) _scrollToBottom();
+      }
+    }
   }
 
   void _scrollToBottom() {
@@ -111,30 +142,64 @@ class _TimelineState extends State<Timeline> {
             ),
           ),
         Expanded(
-          child: messages.isEmpty
-              ? const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text(
-                      'メッセージはまだありません',
-                      style: TextStyle(fontSize: 16, color: NoticordColors.muted),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: messages.isEmpty
+                    ? const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text(
+                            'メッセージはまだありません',
+                            style: TextStyle(
+                              fontSize: 16,
+                              color: NoticordColors.muted,
+                            ),
+                          ),
+                        ),
+                      )
+                    : ListView.builder(
+                        controller: _scroll,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 12,
+                        ),
+                        itemCount: messages.length,
+                        itemBuilder: (context, index) {
+                          final message = messages[index];
+                          return MessageTile(
+                            key: ValueKey('message-${message.id}'),
+                            message: message,
+                            onInteract: widget.onInteract,
+                            onOpenUrl: widget.onOpenUrl,
+                          );
+                        },
+                      ),
+              ),
+              if (_showJump && messages.isNotEmpty)
+                Positioned(
+                  right: 12,
+                  bottom: 12,
+                  child: ElevatedButton.icon(
+                    onPressed: _jumpToLatest,
+                    icon: const Icon(Icons.arrow_downward, size: 18),
+                    label: const Text('最新メッセージへ'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: NoticordColors.accent,
+                      foregroundColor: Colors.white,
+                      elevation: 4,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
                     ),
                   ),
-                )
-              : ListView.builder(
-                  controller: _scroll,
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-                  itemCount: messages.length,
-                  itemBuilder: (context, index) {
-                    final message = messages[index];
-                    return MessageTile(
-                      key: ValueKey('message-${message.id}'),
-                      message: message,
-                      onInteract: widget.onInteract,
-                      onOpenUrl: widget.onOpenUrl,
-                    );
-                  },
                 ),
+            ],
+          ),
         ),
       ],
     );
