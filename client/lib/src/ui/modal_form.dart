@@ -125,7 +125,7 @@ class _ModalFormDialogState extends State<ModalFormDialog> {
 
   Widget _buildSelect(ModalField field) {
     return DropdownButtonFormField<String>(
-      value: _selectValues[field.customId],
+      initialValue: _selectValues[field.customId],
       decoration: InputDecoration(labelText: field.label),
       items: [
         for (final option in field.options)

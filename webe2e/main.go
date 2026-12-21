@@ -73,6 +73,15 @@ func main() {
 	)
 	check("ログイン画面が描画される", err == nil, fmt.Sprint(err))
 
+	// ログインしてアプリ画面へ進む（モーダルの送信にはセッションが要る）。
+	err = chromedp.Run(ctx,
+		chromedp.SendKeys("#loginUsername", "webe2e-owner", chromedp.ByQuery),
+		chromedp.SendKeys("#password", "webe2e-password", chromedp.ByQuery),
+		chromedp.Click("#loginBtn", chromedp.ByQuery),
+		chromedp.WaitVisible("#app", chromedp.ByID),
+	)
+	check("ログインしてアプリ画面が表示される", err == nil, fmt.Sprint(err))
+
 	// モーダルの描画: 定義を渡して開き、入力して送信するところまで確認する。
 	// interaction は存在しない ID なのでサーバーはエラーを返し、画面には
 	// エラー文が出る（正常系の配送はサーバー側の統合テストで確認済み）。
