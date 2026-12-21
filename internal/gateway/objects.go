@@ -436,3 +436,16 @@ func (o *Objects) InteractionPayload(i db.Interaction, token string, msg *db.Mes
 	}
 	return payload
 }
+
+// ModalSubmitPayload はモーダル送信（type 5: MODAL_SUBMIT）の
+// INTERACTION_CREATE ペイロードを作る。data にはモーダルの custom_id と、
+// 送信された値で埋めた components が入る。
+func (o *Objects) ModalSubmitPayload(i db.Interaction, token string, msg *db.Message, components []any) map[string]any {
+	payload := o.InteractionPayload(i, token, msg)
+	payload["type"] = 5 // MODAL_SUBMIT
+	payload["data"] = map[string]any{
+		"custom_id":  i.CustomID,
+		"components": components,
+	}
+	return payload
+}
