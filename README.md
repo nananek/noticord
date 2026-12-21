@@ -118,6 +118,9 @@ $EDITOR .env
 | `NOTICORD_ORIGIN` | HTTPS origin of the admin screen node for passkeys (e.g. `https://noticord.<your-tailnet>.ts.net`). Passkeys stay disabled when unset or invalid |
 | `NOTICORD_RP_ID` | Optional WebAuthn RP ID override. Defaults to the host name of `NOTICORD_ORIGIN` |
 | `NOTICORD_VAPID_SUBJECT` | VAPID contact (`mailto:you@example.com`) |
+| `NOTICORD_FCM_ENABLED` | Set to `1` to also send notifications to the Android app through Firebase Cloud Messaging. Disabled when unset |
+| `NOTICORD_FCM_CREDENTIALS_FILE` | Path to the Firebase service account JSON inside the container (required when FCM is enabled). Mount the file; never paste its contents into the environment |
+| `NOTICORD_FCM_PROJECT_ID` | Optional Firebase project override. Defaults to the `project_id` in the service account JSON |
 | `NOTICORD_LANG` | UI language. `en` or `ja` (unset or unknown → `en`). Passed through to the admin container |
 
 #### Generate the password hash

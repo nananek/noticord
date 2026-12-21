@@ -92,3 +92,37 @@ func TestRPIDOverride(t *testing.T) {
 		t.Fatalf("unrelated RPID override enabled passkeys: %+v", cfg)
 	}
 }
+
+func TestValidateRequiresCredentialsWhenFCMEnabled(t *testing.T) {
+	hash, err := auth.HashPassword("secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := Admin{Username: "admin", PasswordHash: hash, FCMEnabled: true}
+	if err := a.Validate(); err == nil || !strings.Contains(err.Error(), "NOTICORD_FCM_CREDENTIALS_FILE") {
+		t.Fatalf("enabled without credentials: err = %v", err)
+	}
+	a.FCMCredentials = "/run/secrets/fcm.json"
+	if err := a.Validate(); err != nil {
+		t.Fatalf("enabled with credentials: err = %v", err)
+	}
+	a = Admin{Username: "admin", PasswordHash: hash}
+	if err := a.Validate(); err != nil {
+		t.Fatalf("disabled without credentials: err = %v", err)
+	}
+}
+
+func TestLoadAdminFCMEnv(t *testing.T) {
+	t.Setenv("NOTICORD_FCM_ENABLED", "1")
+	t.Setenv("NOTICORD_FCM_CREDENTIALS_FILE", "/run/secrets/fcm.json")
+	t.Setenv("NOTICORD_FCM_PROJECT_ID", "my-project")
+	a := LoadAdmin()
+	if !a.FCMEnabled || a.FCMCredentials != "/run/secrets/fcm.json" || a.FCMProjectID != "my-project" {
+		t.Fatalf("FCM env not loaded: %+v", a)
+	}
+	t.Setenv("NOTICORD_FCM_ENABLED", "")
+	a = LoadAdmin()
+	if a.FCMEnabled {
+		t.Fatal("FCM must default to disabled")
+	}
+}
