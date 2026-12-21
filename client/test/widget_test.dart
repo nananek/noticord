@@ -144,6 +144,7 @@ void main() {
     expect(find.text('120'), findsNothing);
     expect(find.text('99+'), findsOneWidget);
     expect(find.text('https://noticord.example'), findsOneWidget);
-    expect(find.text('ログアウト'), findsOneWidget);
+    expect(find.byTooltip('ログアウト'), findsOneWidget);
+    expect(find.byIcon(Icons.logout), findsOneWidget);
   });
 }

@@ -20,7 +20,6 @@ abstract final class NoticordColors {
 }
 
 const _fontFallback = <String>[
-  'Noto Sans JP',
   'Noto Sans CJK JP',
   'Hiragino Sans',
   'Yu Gothic UI',
