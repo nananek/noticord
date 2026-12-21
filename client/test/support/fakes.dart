@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -89,6 +90,19 @@ class FakeNotifier implements LocalNotifier {
   @override
   Future<void> cancelForChannel(String channelId) async {
     cancelledChannels.add(channelId);
+  }
+
+  final StreamController<String> taps = StreamController<String>.broadcast();
+  String? launchChannelId;
+
+  @override
+  Stream<String> get channelTaps => taps.stream;
+
+  @override
+  Future<String?> takeLaunchChannelId() async {
+    final id = launchChannelId;
+    launchChannelId = null;
+    return id;
   }
 }
 
