@@ -1,22 +1,23 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Palette taken from the PWA (`web/static/index.html`): white/beige base
-/// with a deep green accent.
+/// Palette taken from the PWA (`web/static/index.html`): dark gray base
+/// aligned with the Discord dark theme, with a green accent.
 abstract final class NoticordColors {
-  static const bg = Color(0xFFFAF8F3);
-  static const sidebar = Color(0xFFF3EFE6);
-  static const surface = Color(0xFFFFFFFF);
-  static const surfaceAlt = Color(0xFFF7F4EC);
-  static const fg = Color(0xFF1F1D1A);
-  static const muted = Color(0xFF5C574F);
-  static const accent = Color(0xFF2F5D50);
-  static const accentHover = Color(0xFF254A40);
-  static const accentSoft = Color(0xFFE5EFEA);
-  static const danger = Color(0xFFA84232);
-  static const dangerSoft = Color(0xFFFBECE8);
-  static const ok = Color(0xFF2F6B4F);
-  static const line = Color(0xFFDDD6C8);
-  static const lineStrong = Color(0xFFC4BBA9);
+  static const bg = Color(0xFF313338);
+  static const sidebar = Color(0xFF2B2D31);
+  static const surface = Color(0xFF383A40);
+  static const surfaceAlt = Color(0xFF2E3035);
+  static const fg = Color(0xFFDBDEE1);
+  static const muted = Color(0xFF949BA4);
+  static const accent = Color(0xFF3BA55D);
+  static const accentHover = Color(0xFF2F9153);
+  static const accentSoft = Color(0xFF26332B);
+  static const danger = Color(0xFFF23F43);
+  static const dangerSoft = Color(0xFF3D2427);
+  static const ok = Color(0xFF23A55A);
+  static const line = Color(0xFF3F4147);
+  static const lineStrong = Color(0xFF4E5058);
+  static const tooltip = Color(0xFF111214);
 }
 
 const _fontFallback = <String>[
@@ -28,10 +29,10 @@ const _fontFallback = <String>[
 ThemeData buildNoticordTheme() {
   final base = ThemeData(
     useMaterial3: true,
-    brightness: Brightness.light,
+    brightness: Brightness.dark,
     fontFamilyFallback: _fontFallback,
     scaffoldBackgroundColor: NoticordColors.bg,
-    colorScheme: const ColorScheme.light(
+    colorScheme: const ColorScheme.dark(
       primary: NoticordColors.accent,
       onPrimary: Colors.white,
       secondary: NoticordColors.accent,
@@ -100,13 +101,13 @@ ThemeData buildNoticordTheme() {
       ),
     ),
     snackBarTheme: const SnackBarThemeData(
-      backgroundColor: NoticordColors.fg,
-      contentTextStyle: TextStyle(color: Colors.white, fontSize: 14),
+      backgroundColor: NoticordColors.surface,
+      contentTextStyle: TextStyle(color: NoticordColors.fg, fontSize: 14),
       behavior: SnackBarBehavior.floating,
     ),
     tooltipTheme: const TooltipThemeData(
       textStyle: TextStyle(color: Colors.white, fontSize: 13),
-      decoration: BoxDecoration(color: NoticordColors.fg),
+      decoration: BoxDecoration(color: NoticordColors.tooltip),
     ),
   );
 }
