@@ -82,6 +82,35 @@ jobs:
             --build-name="$VERSION_NAME" \
             --build-number="$VERSION_CODE"
 
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config \
+            libgtk-3-dev libsecret-1-dev liblzma-dev
+
+      - name: Build Linux release bundle
+        working-directory: client
+        run: |
+          flutter build linux --release \
+            --build-name="$VERSION_NAME" \
+            --build-number="$VERSION_CODE"
+
+      - name: Prepare dist files
+        run: |
+          mkdir -p dist-out
+          DIST_FILE="noticord-client-linux-x64-${VERSION_NAME}.tar.gz"
+          tar -czf "dist-out/$DIST_FILE" \
+            -C client/build/linux/x64/release/bundle .
+          DIST_SHA256=$(sha256sum "dist-out/$DIST_FILE" | cut -d' ' -f1)
+          cat > dist-out/latest.json <<EOF2
+          {
+            "version": "$VERSION_NAME",
+            "file": "$DIST_FILE",
+            "sha256": "$DIST_SHA256",
+            "url": "https://nananek.github.io/noticord/dist/$DIST_FILE"
+          }
+          EOF2
+
       - name: Build F-Droid repository
         env:
           FDROID_KEYSTORE_BASE64: ${{ secrets.FDROID_KEYSTORE_BASE64 }}
@@ -127,6 +156,8 @@ jobs:
           fi
           mkdir -p public/fdroid
           cp -r fdroid/repo public/fdroid/repo
+          mkdir -p public/dist
+          cp dist-out/* public/dist/
           sed \
             -e "s|__REPO_URL__|https://nananek.github.io/noticord/fdroid/repo|g" \
             -e "s|__FINGERPRINT__|$FINGERPRINT|g" \
