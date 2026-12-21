@@ -81,29 +81,23 @@ class MessageContent extends StatelessWidget {
 }
 
 /// A single fenced code block with an optional language label, line
-/// numbers for multi-line blocks and a collapse toggle for long ones.
-class CodeBlockView extends StatefulWidget {
+/// numbers for multi-line blocks and a collapsed preview for long
+/// ones. Long blocks are read in full in a modal dialog instead of
+/// expanding inline.
+class CodeBlockView extends StatelessWidget {
   const CodeBlockView({super.key, required this.lang, required this.code});
 
   final String lang;
   final String code;
 
   @override
-  State<CodeBlockView> createState() => _CodeBlockViewState();
-}
-
-class _CodeBlockViewState extends State<CodeBlockView> {
-  bool _expanded = false;
-
-  @override
   Widget build(BuildContext context) {
-    var body = widget.code;
+    var body = code;
     if (body.endsWith('\n')) body = body.substring(0, body.length - 1);
     final lines = body.isEmpty ? const <String>[] : body.split('\n');
     final multiLine = lines.length >= 2;
     final collapsible = lines.length > codeBlockCollapseLines;
-    final collapsed = collapsible && !_expanded;
-    final visible = collapsed
+    final visible = collapsible
         ? lines.take(codeBlockCollapseLines).toList()
         : lines;
     final numWidth = lines.length.toString().length * 8.0 + 20;
@@ -118,7 +112,7 @@ class _CodeBlockViewState extends State<CodeBlockView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (widget.lang.isNotEmpty || collapsible)
+          if (lang.isNotEmpty || collapsible)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: const BoxDecoration(
@@ -128,7 +122,7 @@ class _CodeBlockViewState extends State<CodeBlockView> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    widget.lang,
+                    lang,
                     style: const TextStyle(
                       fontFamily: 'monospace',
                       fontSize: 12,
@@ -137,7 +131,12 @@ class _CodeBlockViewState extends State<CodeBlockView> {
                   ),
                   if (collapsible)
                     TextButton(
-                      onPressed: () => setState(() => _expanded = !_expanded),
+                      onPressed: () => _showFullText(
+                        context,
+                        lines,
+                        multiLine,
+                        numWidth,
+                      ),
                       style: TextButton.styleFrom(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 4,
@@ -147,7 +146,7 @@ class _CodeBlockViewState extends State<CodeBlockView> {
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                       child: Text(
-                        _expanded ? '折りたたむ' : '展開する（全 ${lines.length} 行）',
+                        '全文を表示（全 ${lines.length} 行）',
                         style: const TextStyle(
                           fontSize: 12,
                           color: NoticordColors.accent,
@@ -157,59 +156,127 @@ class _CodeBlockViewState extends State<CodeBlockView> {
                 ],
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (var i = 0; i < visible.length; i++)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (multiLine)
-                        Container(
-                          width: numWidth,
-                          padding: const EdgeInsets.only(right: 12),
-                          margin: const EdgeInsets.only(right: 12),
-                          decoration: const BoxDecoration(
-                            border: Border(
-                              right: BorderSide(color: NoticordColors.line),
-                            ),
-                          ),
-                          child: Text(
-                            '${i + 1}',
-                            textAlign: TextAlign.right,
-                            style: const TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 13,
-                              height: 20 / 13,
-                              color: NoticordColors.muted,
-                            ),
-                          ),
-                        ),
-                      Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.only(
-                            left: multiLine ? 0 : 12,
-                            right: 12,
-                          ),
-                          child: Text(
-                            visible[i].isEmpty ? ' ' : visible[i],
-                            style: const TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 13,
-                              height: 20 / 13,
-                              color: NoticordColors.fg,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
+          _linesPadding(visible, multiLine, numWidth),
+        ],
+      ),
+    );
+  }
+
+  /// The numbered source lines of the block, shared by the inline
+  /// preview and the full-text dialog.
+  Widget _linesPadding(List<String> rows, bool multiLine, double numWidth) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < rows.length; i++)
+            _lineRow(i, rows[i], multiLine, numWidth),
+        ],
+      ),
+    );
+  }
+
+  /// One numbered source line.
+  Widget _lineRow(int i, String row, bool multiLine, double numWidth) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (multiLine)
+          Container(
+            width: numWidth,
+            padding: const EdgeInsets.only(right: 12),
+            margin: const EdgeInsets.only(right: 12),
+            decoration: const BoxDecoration(
+              border: Border(
+                right: BorderSide(color: NoticordColors.line),
+              ),
+            ),
+            child: Text(
+              '${i + 1}',
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 13,
+                height: 20 / 13,
+                color: NoticordColors.muted,
+              ),
             ),
           ),
-        ],
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: multiLine ? 0 : 12,
+              right: 12,
+            ),
+            child: Text(
+              row.isEmpty ? ' ' : row,
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 13,
+                height: 20 / 13,
+                color: NoticordColors.fg,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Shows the whole block in a modal dialog: monospace, numbered and
+  /// scrollable, instead of expanding it inline.
+  void _showFullText(
+    BuildContext context,
+    List<String> lines,
+    bool multiLine,
+    double numWidth,
+  ) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        backgroundColor: NoticordColors.surface,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 880,
+            maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.85,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        lang.isEmpty ? '全文' : lang,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 12,
+                          color: NoticordColors.muted,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      child: const Text('閉じる'),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: ListView.builder(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  itemCount: lines.length,
+                  itemBuilder: (context, i) =>
+                      _lineRow(i, lines[i], multiLine, numWidth),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

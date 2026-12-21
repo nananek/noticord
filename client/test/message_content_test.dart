@@ -26,7 +26,7 @@ void main() {
     });
   });
 
-  testWidgets('code block shows line numbers and collapses long blocks', (
+  testWidgets('code block shows line numbers and opens full text in a dialog', (
     tester,
   ) async {
     final long = List.generate(15, (i) => 'line ${i + 1}').join('\n');
@@ -37,16 +37,31 @@ void main() {
         ),
       ),
     );
-    expect(find.text('展開する（全 15 行）'), findsOneWidget);
+    expect(find.text('全文を表示（全 15 行）'), findsOneWidget);
     expect(find.text('line 12'), findsOneWidget);
     expect(find.text('line 13'), findsNothing);
     expect(find.text('1'), findsOneWidget);
     expect(find.text('12'), findsOneWidget);
 
-    await tester.tap(find.text('展開する（全 15 行）'));
-    await tester.pump();
-    expect(find.text('line 15'), findsOneWidget);
-    expect(find.text('折りたたむ'), findsOneWidget);
+    await tester.tap(find.text('全文を表示（全 15 行）'));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(Dialog);
+    expect(dialog, findsOneWidget);
+    expect(
+      find.descendant(of: dialog, matching: find.text('line 13')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.text('line 15')),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.descendant(of: dialog, matching: find.text('閉じる')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.text('line 13'), findsNothing);
   });
 
   testWidgets('single-line code block has no line numbers', (tester) async {
