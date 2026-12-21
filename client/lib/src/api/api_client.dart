@@ -112,6 +112,12 @@ class ApiClient {
             headers: requestHeaders,
             body: body == null ? null : jsonEncode(body),
           );
+        case 'DELETE':
+          response = await _client.delete(
+            uri,
+            headers: requestHeaders,
+            body: body == null ? null : jsonEncode(body),
+          );
         default:
           throw UnsupportedError('unsupported method: $method');
       }
@@ -198,6 +204,24 @@ class ApiClient {
       }
       rethrow;
     }
+  }
+
+  /// Registers this device's FCM token (`POST /api/push/fcm/register`).
+  Future<void> registerFcmToken(String token) async {
+    await _requestJson(
+      'POST',
+      '/api/push/fcm/register',
+      body: {'token': token},
+    );
+  }
+
+  /// Removes this device's FCM token (`DELETE /api/push/fcm/register`).
+  Future<void> unregisterFcmToken(String token) async {
+    await _requestJson(
+      'DELETE',
+      '/api/push/fcm/register',
+      body: {'token': token},
+    );
   }
 
   /// Persists a group fold state (`PATCH /api/groups/{id}`).

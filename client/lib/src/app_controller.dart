@@ -6,6 +6,7 @@ import 'api/api_client.dart';
 import 'auth/auth_repository.dart';
 import 'auth/session_store.dart';
 import 'chat/chat_controller.dart';
+import 'notifications/fcm_service.dart';
 import 'notifications/notification_service.dart';
 import 'platform/external_browser.dart';
 import 'platform/foreground_service.dart';
@@ -22,10 +23,12 @@ class AppController extends ChangeNotifier {
     required this.browser,
     required this.createApi,
     required this.createEvents,
+    this.fcm,
   });
 
   final AuthRepository auth;
   final LocalNotifier notifications;
+  final FcmService? fcm;
   final ForegroundConnectionService foregroundService;
   final ExternalBrowser browser;
   final ApiClient Function(StoredSession session) createApi;
@@ -38,6 +41,7 @@ class AppController extends ChangeNotifier {
   String pendingBaseUrl = '';
 
   bool _disposed = false;
+  StreamSubscription<String>? _fcmTapSub;
   bool _handlingUnauthorized = false;
   bool _handlingUri = false;
   Future<void>? _initializeFuture;
@@ -149,6 +153,36 @@ class AppController extends ChangeNotifier {
     } catch (_) {
       // Foreground service is Android-only; failure does not block chat.
     }
+    final fcmService = fcm;
+    if (fcmService != null) {
+      unawaited(_startFcm(fcmService, api, controller));
+    }
+  }
+
+  Future<void> _startFcm(
+    FcmService service,
+    ApiClient api,
+    ChatController controller,
+  ) async {
+    await service.start(api);
+    if (_disposed || chat != controller) return;
+    _fcmTapSub?.cancel();
+    _fcmTapSub = service.channelTaps.listen((channelId) {
+      if (_disposed || chat != controller) return;
+      unawaited(controller.openChannel(channelId));
+    });
+    final launchId = await service.takeLaunchChannelId();
+    if (launchId != null && !_disposed && chat == controller) {
+      await controller.openChannel(launchId);
+    }
+  }
+
+  Future<void> _stopFcm() async {
+    _fcmTapSub?.cancel();
+    _fcmTapSub = null;
+    try {
+      await fcm?.stop();
+    } catch (_) {}
   }
 
   /// Logs out by discarding the device token stored on this device.
@@ -156,6 +190,7 @@ class AppController extends ChangeNotifier {
     final previous = chat;
     chat = null;
     previous?.dispose();
+    await _stopFcm();
     try {
       await foregroundService.stop();
     } catch (_) {}
@@ -174,6 +209,7 @@ class AppController extends ChangeNotifier {
     final previous = chat;
     chat = null;
     previous?.dispose();
+    await _stopFcm();
     try {
       await foregroundService.stop();
     } catch (_) {}
@@ -206,6 +242,7 @@ class AppController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _fcmTapSub?.cancel();
     chat?.dispose();
     chat = null;
     super.dispose();
