@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -87,11 +88,15 @@ func TestSendUsesOAuthAndFCMv1(t *testing.T) {
 	defer tokenSrv.Close()
 
 	var gotAuth, gotPath string
-	var gotBody []byte
+	var mu sync.Mutex
+	var gotBodies []string
 	sendSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
 		gotAuth = r.Header.Get("Authorization")
 		gotPath = r.URL.Path
-		gotBody, _ = io.ReadAll(r.Body)
+		gotBodies = append(gotBodies, string(body))
+		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"name":"projects/test-project/messages/1"}`))
 	}))
@@ -115,10 +120,14 @@ func TestSendUsesOAuthAndFCMv1(t *testing.T) {
 	if gotPath != "/v1/projects/test-project/messages:send" {
 		t.Errorf("path = %q", gotPath)
 	}
-	if !strings.Contains(string(gotBody), `"token":"fcm-token-2"`) ||
-		!strings.Contains(string(gotBody), `"title":"タイトル"`) ||
-		!strings.Contains(string(gotBody), `"priority":"HIGH"`) {
-		t.Errorf("unexpected send body: %s", gotBody)
+	// 送信は並列に行われるため、届いた順序ではなく中身の集合で確かめる。
+	joined := strings.Join(gotBodies, "\n")
+	if len(gotBodies) != 2 ||
+		!strings.Contains(joined, `"token":"fcm-token-1"`) ||
+		!strings.Contains(joined, `"token":"fcm-token-2"`) ||
+		!strings.Contains(joined, `"title":"タイトル"`) ||
+		!strings.Contains(joined, `"priority":"HIGH"`) {
+		t.Errorf("unexpected send bodies: %s", joined)
 	}
 	if tokenCalls.Load() != 1 {
 		t.Errorf("token endpoint calls = %d, want 1 (cached)", tokenCalls.Load())
