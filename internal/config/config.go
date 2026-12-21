@@ -35,6 +35,9 @@ type Admin struct {
 	VAPIDSubject   string // VAPID subject (mailto: など)
 	PublicURL      string // Webhook ノードで公開する webhook のベース URL
 	KeepMessages   int    // 履歴の最大保持件数(0で無制限)
+	FCMEnabled     bool   // FCM 送信を有効にするか(NOTICORD_FCM_ENABLED。既定は無効)
+	FCMCredentials string // サービスアカウント JSON のパス(NOTICORD_FCM_CREDENTIALS_FILE)
+	FCMProjectID   string // 送信先プロジェクトの上書き(NOTICORD_FCM_PROJECT_ID。任意)
 	Debug          bool   // 受信・プッシュ送信の詳細ログを出すか(NOTICORD_DEBUG)
 	Lang           string // UI 言語 "en"/"ja"(NOTICORD_LANG。未知の値は en へ倒す)
 }
@@ -52,6 +55,9 @@ func LoadAdmin() Admin {
 		VAPIDSubject:   Env("NOTICORD_VAPID_SUBJECT", "mailto:admin@example.com"),
 		PublicURL:      strings.TrimRight(Env("NOTICORD_PUBLIC_URL", ""), "/"),
 		KeepMessages:   1000,
+		FCMEnabled:     Truthy(Env("NOTICORD_FCM_ENABLED", "")),
+		FCMCredentials: strings.TrimSpace(os.Getenv("NOTICORD_FCM_CREDENTIALS_FILE")),
+		FCMProjectID:   strings.TrimSpace(os.Getenv("NOTICORD_FCM_PROJECT_ID")),
 		Debug:          Truthy(Env("NOTICORD_DEBUG", "")),
 		Lang:           NormalizeLang(Env("NOTICORD_LANG", "en")),
 	}
@@ -76,6 +82,9 @@ func (a Admin) Validate() error {
 	}
 	if _, err := auth.ParseHash(a.PasswordHash); err != nil {
 		return fmt.Errorf("NOTICORD_ADMIN_PASSWORD_HASH is invalid: %w", err)
+	}
+	if a.FCMEnabled && a.FCMCredentials == "" {
+		return errors.New("NOTICORD_FCM_CREDENTIALS_FILE is required when NOTICORD_FCM_ENABLED is set")
 	}
 	return nil
 }
