@@ -20,7 +20,6 @@ abstract final class NoticordColors {
 }
 
 const _fontFallback = <String>[
-  'Noto Sans JP',
   'Noto Sans CJK JP',
   'Hiragino Sans',
   'Yu Gothic UI',
@@ -30,7 +29,6 @@ ThemeData buildNoticordTheme() {
   final base = ThemeData(
     useMaterial3: true,
     brightness: Brightness.light,
-    fontFamily: 'Noto Sans JP',
     fontFamilyFallback: _fontFallback,
     scaffoldBackgroundColor: NoticordColors.bg,
     colorScheme: const ColorScheme.light(

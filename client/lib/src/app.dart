@@ -57,6 +57,9 @@ class _NoticordAppState extends State<NoticordApp> {
       title: 'noticord',
       debugShowCheckedModeBanner: false,
       theme: buildNoticordTheme(),
+      locale: const Locale('ja'),
+      supportedLocales: const [Locale('ja')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: AnimatedBuilder(
         animation: widget.controller,
         builder: (context, _) {
