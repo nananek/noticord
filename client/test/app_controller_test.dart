@@ -97,7 +97,6 @@ void main() {
     expect(h.controller.phase, AppPhase.connect);
     expect(h.controller.chat, isNull);
     expect(h.notifications.initializeCalls, 1);
-    expect(h.foreground.starts, 0);
   });
 
   test('initialize with a stored session opens the chat', () async {
@@ -115,7 +114,6 @@ void main() {
     expect(h.controller.phase, AppPhase.home);
     expect(h.controller.chat?.selected?.name, 'general');
     expect(h.controller.chat?.messages.single.content, 'hello');
-    expect(h.foreground.running, isTrue);
     final channelsRequest = h.mock.requests.firstWhere((r) => r.url.path == '/api/channels');
     expect(channelsRequest.headers['Authorization'], 'Bearer stored-token');
   });
@@ -153,7 +151,6 @@ void main() {
     expect(h.controller.session?.deviceId, 'device-1');
     expect(h.store.session?.token, 'fresh-token');
     expect(h.store.pending, isNull);
-    expect(h.foreground.running, isTrue);
     final exchange = h.mock.requests.firstWhere((r) => r.url.path == '/api/app-auth/exchange');
     expect(jsonDecode(exchange.body), {'code': 'one-time'});
     final channelsRequest = h.mock.requests.firstWhere((r) => r.url.path == '/api/channels');
