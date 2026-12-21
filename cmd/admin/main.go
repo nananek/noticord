@@ -204,14 +204,18 @@ func (s *server) routes(static http.Handler) http.Handler {
 	mux.Handle("GET /api/events", s.protect(s.events))
 
 	// Discord 互換 Bot API / Gateway
-	mux.HandleFunc("GET /gateway", func(w http.ResponseWriter, r *http.Request) {
+	gatewayHandler := func(w http.ResponseWriter, r *http.Request) {
 		h := s.botHub()
 		if h == nil {
 			http.Error(w, "gateway unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		h.ServeWS(w, r)
-	})
+	}
+	mux.HandleFunc("GET /gateway", gatewayHandler)
+	// discordgo は Gateway の URL の末尾にスラッシュを足して接続するため、
+	// 末尾スラッシュ付きのパスでも受け付ける。
+	mux.HandleFunc("GET /gateway/", gatewayHandler)
 	botAPI := s.botAPIHandler()
 	for _, method := range []string{"GET", "POST", "PATCH", "DELETE", "PUT"} {
 		mux.Handle(method+" /api/v10/", botAPI)
