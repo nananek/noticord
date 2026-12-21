@@ -6,6 +6,13 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Apply the google-services plugin only when the configuration file
+// exists, so builds without it (e.g. F-Droid's build environment)
+// still succeed and simply ship without Firebase.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 // Release signing is configured through android/key.properties (see
 // client/README.md and fdroid/README.md). The file is created by CI from
 // repository secrets and is never committed.

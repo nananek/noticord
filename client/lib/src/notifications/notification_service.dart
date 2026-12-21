@@ -13,6 +13,16 @@ abstract class LocalNotifier {
     required Message message,
   });
 
+  /// Shows a notification that arrived over FCM (title/body are
+  /// already composed by the server). Implementations deduplicate
+  /// against [showMessage] so a message delivered over both SSE and
+  /// FCM is only presented once.
+  Future<void> showPush({
+    required String channelId,
+    required String title,
+    required String body,
+  });
+
   /// Dismisses every notification shown for the channel, e.g. once the
   /// user has opened it.
   Future<void> cancelForChannel(String channelId);
@@ -34,6 +44,7 @@ class FlutterLocalNotifier implements LocalNotifier {
   bool _initialized = false;
   int _nextId = 1000;
   final Map<String, List<int>> _idsByChannel = {};
+  final Map<String, DateTime> _recentShows = {};
   final StreamController<String> _taps = StreamController<String>.broadcast();
   String? _launchChannelId;
 
@@ -83,6 +94,27 @@ class FlutterLocalNotifier implements LocalNotifier {
     }
   }
 
+  /// Records a shown notification and reports whether the same
+  /// channel/body was already shown moments ago (SSE and FCM deliver
+  /// the same message twice while both are connected).
+  bool _isDuplicate(String channelId, String body) {
+    final now = DateTime.now();
+    _recentShows.removeWhere(
+      (_, shownAt) => now.difference(shownAt) > const Duration(seconds: 30),
+    );
+    final key = '$channelId\n$body';
+    if (_recentShows.containsKey(key)) return true;
+    _recentShows[key] = now;
+    return false;
+  }
+
+  String _normalizeBody(String raw) {
+    var body = raw.trim();
+    if (body.isEmpty) body = '(本文なし)';
+    if (body.length > 200) body = '${body.substring(0, 200)}…';
+    return body;
+  }
+
   @override
   Future<void> showMessage({
     required String channelId,
@@ -91,9 +123,29 @@ class FlutterLocalNotifier implements LocalNotifier {
   }) async {
     if (!_initialized) await initialize();
     if (!_initialized) return;
-    var body = message.notificationBody.trim();
-    if (body.isEmpty) body = '(本文なし)';
-    if (body.length > 200) body = '${body.substring(0, 200)}…';
+    final body = _normalizeBody(message.notificationBody);
+    if (_isDuplicate(channelId, body)) return;
+    await _show(channelId: channelId, title: '#$channelName', body: body);
+  }
+
+  @override
+  Future<void> showPush({
+    required String channelId,
+    required String title,
+    required String body,
+  }) async {
+    if (!_initialized) await initialize();
+    if (!_initialized) return;
+    final normalized = _normalizeBody(body);
+    if (_isDuplicate(channelId, normalized)) return;
+    await _show(channelId: channelId, title: title, body: normalized);
+  }
+
+  Future<void> _show({
+    required String channelId,
+    required String title,
+    required String body,
+  }) async {
     const details = NotificationDetails(
       android: AndroidNotificationDetails(
         _channelId,
@@ -109,7 +161,7 @@ class FlutterLocalNotifier implements LocalNotifier {
     try {
       await _plugin.show(
         id: id,
-        title: '#$channelName',
+        title: title,
         body: body,
         notificationDetails: details,
         payload: channelId,

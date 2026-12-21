@@ -7,6 +7,7 @@ import 'src/app.dart';
 import 'src/app_controller.dart';
 import 'src/auth/auth_repository.dart';
 import 'src/auth/session_store.dart';
+import 'src/notifications/fcm_service.dart';
 import 'src/notifications/notification_service.dart';
 import 'src/platform/external_browser.dart';
 import 'src/platform/foreground_service.dart';
@@ -22,9 +23,11 @@ void main() {
     browser: browser,
     httpClient: httpClient,
   );
+  final notifier = FlutterLocalNotifier();
   final controller = AppController(
     auth: auth,
-    notifications: FlutterLocalNotifier(),
+    notifications: notifier,
+    fcm: FcmService(notifier: notifier),
     foregroundService: AndroidForegroundConnectionService(),
     browser: browser,
     createApi: (session) => ApiClient(

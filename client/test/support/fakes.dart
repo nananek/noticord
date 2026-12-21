@@ -92,6 +92,17 @@ class FakeNotifier implements LocalNotifier {
     cancelledChannels.add(channelId);
   }
 
+  final List<({String channelId, String title, String body})> shownPush = [];
+
+  @override
+  Future<void> showPush({
+    required String channelId,
+    required String title,
+    required String body,
+  }) async {
+    shownPush.add((channelId: channelId, title: title, body: body));
+  }
+
   final StreamController<String> taps = StreamController<String>.broadcast();
   String? launchChannelId;
 

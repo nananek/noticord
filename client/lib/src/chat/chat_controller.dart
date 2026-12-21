@@ -85,6 +85,15 @@ class ChatController extends ChangeNotifier {
     _subscribeEvents();
   }
 
+  /// Opens the channel with [channelId] when it exists. Used for
+  /// notification routes that bypass the SSE notifier (FCM taps).
+  Future<void> openChannel(String channelId) async {
+    final target = _channelById(channelId);
+    if (target != null && target.id != selected?.id) {
+      await selectChannel(target);
+    }
+  }
+
   void _subscribeTaps() {
     final notifier = notifications;
     if (notifier == null || _tapSub != null) return;
