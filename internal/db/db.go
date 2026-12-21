@@ -152,6 +152,11 @@ CREATE TABLE IF NOT EXISTS device_tokens (
 
 -- Discord 互換 Bot。ID は snowflake で、application ID / bot user ID と同じ値を使う。
 -- トークンの平文は保存せず SHA-256 ハッシュだけを持つ。
+CREATE TABLE IF NOT EXISTS fcm_tokens (
+    device_token_id TEXT PRIMARY KEY REFERENCES device_tokens(id),
+    fcm_token TEXT NOT NULL UNIQUE,
+    updated_at INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS bots (
   id              TEXT PRIMARY KEY,
   name            TEXT NOT NULL,

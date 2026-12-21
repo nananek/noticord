@@ -115,6 +115,11 @@ func (h *Hub) TokenValid(token string) bool {
 
 // botByToken はトークンから Bot を特定する。ハッシュは DB に保存された値と照合する。
 func (h *Hub) botByToken(token string) *db.Bot {
+	// Identify では discordgo など実ライブラリが "Bot " 前置き付きの
+	// トークンを送るため、REST の認証と同じく前置きを取り除く。
+	if len(token) > 4 && strings.EqualFold(token[:4], "Bot ") {
+		token = strings.TrimSpace(token[4:])
+	}
 	if token == "" {
 		return nil
 	}

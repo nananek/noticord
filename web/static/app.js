@@ -659,7 +659,52 @@ function markdownInline(s) {
   });
   return t;
 }
-function markdown(s) { return markdownInline(String(s)).replace(/\n/g, '<br>'); }
+const CODEBLOCK_COLLAPSE_LINES = 12;
+
+function renderCodeBlock(lang, code) {
+  const body = code.replace(/\n$/, '');
+  const lines = body === '' ? [] : body.split('\n');
+  const escaped = escapeHtml(body);
+  const multiLine = lines.length >= 2;
+  const collapsible = lines.length > CODEBLOCK_COLLAPSE_LINES;
+  const gutter = multiLine
+    ? `<div class="codeblock-gutter" aria-hidden="true">${lines.map((_, i) => i + 1).join('\n')}</div>`
+    : '';
+  const bar = (lang || collapsible)
+    ? `<div class="codeblock-bar"><span class="codeblock-lang">${escapeHtml(lang || '')}</span>${
+        collapsible
+          ? `<button type="button" class="codeblock-toggle" aria-expanded="false">展開する（全 ${lines.length} 行）</button>`
+          : ''}</div>`
+    : '';
+  return `<div class="codeblock${collapsible ? ' collapsed' : ''}">${bar}<div class="codeblock-body">${gutter}<pre class="codeblock-pre"><code>${escaped}</code></pre></div></div>`;
+}
+
+function markdown(s) {
+  const src = String(s);
+  const fence = /```([^\n`]*)\n([\s\S]*?)(?:```|$)/g;
+  let out = '';
+  let last = 0;
+  let m;
+  while ((m = fence.exec(src)) !== null) {
+    out += markdownInline(src.slice(last, m.index)).replace(/\n/g, '<br>');
+    out += renderCodeBlock(m[1].trim(), m[2]);
+    last = m.index + m[0].length;
+  }
+  out += markdownInline(src.slice(last)).replace(/\n/g, '<br>');
+  return out;
+}
+
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('.codeblock-toggle');
+  if (!btn) return;
+  const block = btn.closest('.codeblock');
+  if (!block) return;
+  const collapsed = block.classList.toggle('collapsed');
+  btn.setAttribute('aria-expanded', String(!collapsed));
+  const pre = block.querySelector('.codeblock-pre');
+  const total = pre ? pre.textContent.replace(/\n$/, '').split('\n').length : 0;
+  btn.textContent = collapsed ? `展開する（全 ${total} 行）` : '折りたたむ';
+});
 
 // ---- 画面切り替え ----
 function showLogin() {
