@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import 'api/api_client.dart';
 import 'auth/auth_repository.dart';
@@ -9,7 +9,6 @@ import 'chat/chat_controller.dart';
 import 'notifications/fcm_service.dart';
 import 'notifications/notification_service.dart';
 import 'platform/external_browser.dart';
-import 'platform/foreground_service.dart';
 import 'realtime/sse.dart';
 
 enum AppPhase { restoring, connect, waitingForBrowser, home }
@@ -19,7 +18,6 @@ class AppController extends ChangeNotifier {
   AppController({
     required this.auth,
     required this.notifications,
-    required this.foregroundService,
     required this.browser,
     required this.createApi,
     required this.createEvents,
@@ -29,7 +27,6 @@ class AppController extends ChangeNotifier {
   final AuthRepository auth;
   final LocalNotifier notifications;
   final FcmService? fcm;
-  final ForegroundConnectionService foregroundService;
   final ExternalBrowser browser;
   final ApiClient Function(StoredSession session) createApi;
   final Stream<RealtimeEvent> Function(StoredSession session, ApiClient api) createEvents;
@@ -137,7 +134,7 @@ class AppController extends ChangeNotifier {
     final controller = ChatController(
       api: api,
       notifications: notifications,
-      events: createEvents(result, api),
+      eventStreamFactory: () => createEvents(result, api),
       onUnauthorized: _handleUnauthorized,
     );
     final previous = chat;
@@ -148,11 +145,6 @@ class AppController extends ChangeNotifier {
     previous?.dispose();
     await controller.start();
     if (_disposed || chat != controller || phase != AppPhase.home) return;
-    try {
-      await foregroundService.start();
-    } catch (_) {
-      // Foreground service is Android-only; failure does not block chat.
-    }
     final fcmService = fcm;
     if (fcmService != null) {
       unawaited(_startFcm(fcmService, api, controller));
@@ -169,7 +161,12 @@ class AppController extends ChangeNotifier {
     _fcmTapSub?.cancel();
     _fcmTapSub = service.channelTaps.listen((channelId) {
       if (_disposed || chat != controller) return;
-      unawaited(controller.openChannel(channelId));
+      // Refresh first so a channel created while the app was in the
+      // background is present before it is opened.
+      unawaited(controller.resumeEvents().then((_) async {
+        if (_disposed || chat != controller) return;
+        await controller.openChannel(channelId);
+      }));
     });
     final launchId = await service.takeLaunchChannelId();
     if (launchId != null && !_disposed && chat == controller) {
@@ -192,9 +189,6 @@ class AppController extends ChangeNotifier {
     previous?.dispose();
     await _stopFcm();
     try {
-      await foregroundService.stop();
-    } catch (_) {}
-    try {
       await auth.logout();
     } catch (_) {}
     session = null;
@@ -211,9 +205,6 @@ class AppController extends ChangeNotifier {
     previous?.dispose();
     await _stopFcm();
     try {
-      await foregroundService.stop();
-    } catch (_) {}
-    try {
       await auth.logout();
     } catch (_) {}
     session = null;
@@ -221,6 +212,23 @@ class AppController extends ChangeNotifier {
     error = 'ログインの有効期限が切れました。もう一度ログインしてください';
     _notify();
     _handlingUnauthorized = false;
+  }
+
+  /// Keeps the realtime connection only while the app is in the
+  /// foreground. In the background, delivery is left to FCM.
+  void handleLifecycleState(AppLifecycleState state) {
+    final controller = chat;
+    if (controller == null || phase != AppPhase.home) return;
+    switch (state) {
+      case AppLifecycleState.resumed:
+        unawaited(controller.resumeEvents());
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        controller.suspendEvents();
+      case AppLifecycleState.inactive:
+        break;
+    }
   }
 
   Future<void> openUrl(Uri uri) async {

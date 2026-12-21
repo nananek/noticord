@@ -13,13 +13,17 @@ class ChatController extends ChangeNotifier {
   ChatController({
     required this.api,
     this.notifications,
-    this.events,
+    this.eventStreamFactory,
     this.onUnauthorized,
   });
 
   final ApiClient api;
   final LocalNotifier? notifications;
-  final Stream<RealtimeEvent>? events;
+
+  /// Creates a fresh realtime stream for each (re)subscription.
+  /// Cancelling a subscription closes the underlying SSE connection, so
+  /// suspending and resuming goes through this factory every time.
+  final Stream<RealtimeEvent> Function()? eventStreamFactory;
   final FutureOr<void> Function()? onUnauthorized;
 
   /// Set by the UI layer to present a modal delivered over SSE.
@@ -40,6 +44,8 @@ class ChatController extends ChangeNotifier {
   StreamSubscription<String>? _tapSub;
   bool _disposed = false;
   bool _stopped = false;
+  bool _started = false;
+  bool _suspended = false;
 
   List<ChannelGroup> get sortedGroups {
     final list = [...groups];
@@ -80,12 +86,16 @@ class ChatController extends ChangeNotifier {
       final target = _channelById(launchId);
       if (target != null && target.id != selected?.id) {
         await selectChannel(target);
+        _started = true;
+        _suspended = false;
         _subscribeEvents();
         return;
       }
     }
     final current = selected;
     if (current != null) await _loadMessages(current);
+    _started = true;
+    _suspended = false;
     _subscribeEvents();
   }
 
@@ -96,6 +106,28 @@ class ChatController extends ChangeNotifier {
     if (target != null && target.id != selected?.id) {
       await selectChannel(target);
     }
+  }
+
+  /// Disconnects the realtime stream while the app is in the background.
+  /// Background delivery is left to FCM; any gap is refilled by
+  /// [resumeEvents] when the app returns to the foreground.
+  void suspendEvents() {
+    _suspended = true;
+    _eventSub?.cancel();
+    _eventSub = null;
+  }
+
+  /// Reconnects the realtime stream after a background stay and reloads
+  /// channels and the selected channel's messages to fill any gaps.
+  Future<void> resumeEvents() async {
+    if (_disposed || _stopped || !_started || _eventSub != null) return;
+    _suspended = false;
+    await refreshChannels();
+    if (_disposed || _stopped || _suspended) return;
+    final current = selected;
+    if (current != null) await _loadMessages(current);
+    if (_disposed || _stopped || _suspended) return;
+    _subscribeEvents();
   }
 
   void _subscribeTaps() {
@@ -187,10 +219,10 @@ class ChatController extends ChangeNotifier {
   }
 
   void _subscribeEvents() {
-    final stream = events;
-    if (stream == null) return;
+    final factory = eventStreamFactory;
+    if (factory == null) return;
     _eventSub?.cancel();
-    _eventSub = stream.listen(
+    _eventSub = factory().listen(
       _handleEvent,
       onError: (Object error) {
         if (error is UnauthorizedException) {

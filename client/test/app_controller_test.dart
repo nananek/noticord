@@ -15,7 +15,6 @@ class _Harness {
     required this.store,
     required this.browser,
     required this.notifications,
-    required this.foreground,
     required this.controller,
     required this.mock,
   });
@@ -23,7 +22,6 @@ class _Harness {
   final InMemorySessionStore store;
   final FakeBrowser browser;
   final FakeNotifier notifications;
-  final FakeForegroundService foreground;
   final AppController controller;
   final RecordingMockClient mock;
 }
@@ -37,7 +35,6 @@ _Harness _buildHarness({
   final sessionStore = store ?? InMemorySessionStore();
   final fakeBrowser = browser ?? FakeBrowser();
   final notifications = FakeNotifier();
-  final foreground = FakeForegroundService();
   final mock = RecordingMockClient((request) async {
     switch (request.url.path) {
       case '/api/app-auth/exchange':
@@ -63,7 +60,6 @@ _Harness _buildHarness({
   final controller = AppController(
     auth: auth,
     notifications: notifications,
-    foregroundService: foreground,
     browser: fakeBrowser,
     createApi: (session) => ApiClient(
       baseUrl: session.baseUrl,
@@ -76,7 +72,6 @@ _Harness _buildHarness({
     store: sessionStore,
     browser: fakeBrowser,
     notifications: notifications,
-    foreground: foreground,
     controller: controller,
     mock: mock,
   );
