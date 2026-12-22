@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 
 import '../api/api_client.dart';
 import 'notification_service.dart';
@@ -15,6 +16,15 @@ String? fcmChannelIdFromData(Map<String, dynamic> data) {
   return (channelId == null || channelId.isEmpty) ? null : channelId;
 }
 
+/// State of the server-side FCM token registration.
+enum FcmRegistrationStatus {
+  idle,
+  unavailable,
+  registering,
+  registered,
+  failed,
+}
+
 /// Bridges Firebase Cloud Messaging to the rest of the app: registers
 /// the device token with the server, presents foreground messages
 /// through the local notifier (deduplicated against SSE there), and
@@ -24,22 +34,41 @@ String? fcmChannelIdFromData(Map<String, dynamic> data) {
 /// initialized; [start] then leaves [available] false. SSE is only
 /// connected while the app is in the foreground, so such builds have
 /// no background delivery path.
-class FcmService {
+class FcmService extends ChangeNotifier {
   FcmService({required this.notifier});
 
   final LocalNotifier notifier;
 
-  /// True once Firebase initialized successfully in [start].
+  /// True once Firebase initialized successfully in [start] or
+  /// [reregister].
   bool available = false;
+
+  FcmRegistrationStatus _registrationStatus = FcmRegistrationStatus.idle;
+  String? _lastError;
+  DateTime? _lastRegisteredAt;
+  String? _permissionState;
+
+  /// Current registration status, safe to display in the UI.
+  FcmRegistrationStatus get registrationStatus => _registrationStatus;
+
+  /// Last registration error message, or null when the last attempt worked.
+  String? get lastError => _lastError;
+
+  /// When the token was last registered with the server successfully.
+  DateTime? get lastRegisteredAt => _lastRegisteredAt;
+
+  /// Firebase permission status name (authorized/denied/provisional/
+  /// notDetermined), or null when it has not been observed yet.
+  String? get permissionState => _permissionState;
 
   ApiClient? _api;
   String? _token;
   StreamSubscription<String>? _tokenSub;
   StreamSubscription<RemoteMessage>? _messageSub;
   StreamSubscription<RemoteMessage>? _openedSub;
-  final StreamController<String> _taps =
-      StreamController<String>.broadcast();
+  final StreamController<String> _taps = StreamController<String>.broadcast();
   String? _launchChannelId;
+  bool _disposed = false;
 
   /// Channel ids from FCM notifications the user tapped.
   Stream<String> get channelTaps => _taps.stream;
@@ -54,50 +83,170 @@ class FcmService {
 
   Future<void> start(ApiClient api) async {
     _api = api;
+    _updateRegistration(FcmRegistrationStatus.registering, resetError: true);
     try {
       await Firebase.initializeApp();
     } catch (_) {
+      if (!identical(_api, api)) return;
       // No Firebase configuration in this build (or Firebase is
       // unavailable): FCM stays off, SSE notifications still work.
+      available = false;
+      _updateRegistration(
+        FcmRegistrationStatus.unavailable,
+        resetError: true,
+        resetRegisteredAt: true,
+      );
       return;
     }
-    available = true;
+    if (!identical(_api, api)) return;
+    _updateAvailable(true);
     final messaging = FirebaseMessaging.instance;
     try {
-      await messaging.requestPermission();
+      final settings = await messaging.requestPermission();
+      if (!identical(_api, api)) return;
+      _updatePermission(settings.authorizationStatus.name);
     } catch (_) {
-      // Permission denial only disables notifications.
+      if (!identical(_api, api)) return;
+      // Permission status is unknown; still attempt to register.
     }
+    if (!identical(_api, api)) return;
     _messageSub ??= FirebaseMessaging.onMessage.listen(_onForegroundMessage);
     _openedSub ??= FirebaseMessaging.onMessageOpenedApp.listen(_onOpened);
     try {
       final initial = await messaging.getInitialMessage();
+      if (!identical(_api, api)) return;
       if (initial != null) {
         _launchChannelId = fcmChannelIdFromData(initial.data);
       }
     } catch (_) {
+      if (!identical(_api, api)) return;
       // Launch-notification handling is best-effort.
     }
+    if (!identical(_api, api)) return;
     _tokenSub ??= messaging.onTokenRefresh.listen((token) {
       unawaited(_register(token));
     });
     try {
       final token = await messaging.getToken();
-      if (token != null) await _register(token);
-    } catch (_) {
-      // Registration is retried on the next start.
+      if (!identical(_api, api)) return;
+      if (token == null) {
+        _updateRegistration(
+          FcmRegistrationStatus.failed,
+          lastError: 'FCMトークンを取得できませんでした',
+        );
+        return;
+      }
+      await _register(token);
+    } catch (error) {
+      if (!identical(_api, api)) return;
+      _updateRegistration(
+        FcmRegistrationStatus.failed,
+        lastError: error.toString(),
+      );
     }
   }
 
-  Future<void> _register(String token) async {
-    _token = token;
+  Future<bool> _register(String token) async {
     final api = _api;
-    if (api == null) return;
+    if (api == null) return false;
+    _token = token;
+    _updateRegistration(FcmRegistrationStatus.registering, resetError: true);
     try {
       await api.registerFcmToken(token);
-    } catch (_) {
-      // Registration is best-effort.
+    } catch (error) {
+      if (!identical(_api, api)) return false;
+      _updateRegistration(
+        FcmRegistrationStatus.failed,
+        lastError: error.toString(),
+      );
+      return false;
     }
+    if (!identical(_api, api)) return false;
+    _updateRegistration(
+      FcmRegistrationStatus.registered,
+      resetError: true,
+      lastRegisteredAt: DateTime.now(),
+    );
+    return true;
+  }
+
+  /// Manual re-registration triggered from the settings page.
+  ///
+  /// Returns false when there is no session, when a registration is
+  /// already running, or when permission, token retrieval, or the
+  /// server call fails. The current state is exposed through
+  /// [registrationStatus] and [lastError].
+  Future<bool> reregister() async {
+    if (_registrationStatus == FcmRegistrationStatus.registering) return false;
+    final api = _api;
+    if (api == null) {
+      _updateRegistration(
+        FcmRegistrationStatus.failed,
+        lastError: 'ログインしていません',
+      );
+      return false;
+    }
+    _updateRegistration(FcmRegistrationStatus.registering, resetError: true);
+    if (!available) {
+      try {
+        await Firebase.initializeApp();
+      } catch (_) {
+        if (!identical(_api, api)) return false;
+        available = false;
+        _updateRegistration(
+          FcmRegistrationStatus.unavailable,
+          resetError: true,
+          resetRegisteredAt: true,
+        );
+        return false;
+      }
+      if (!identical(_api, api)) return false;
+      _updateAvailable(true);
+    }
+    final messaging = FirebaseMessaging.instance;
+    AuthorizationStatus permission;
+    try {
+      final settings = await messaging.requestPermission();
+      if (!identical(_api, api)) return false;
+      permission = settings.authorizationStatus;
+      _updatePermission(permission.name);
+    } catch (error) {
+      if (!identical(_api, api)) return false;
+      _updateRegistration(
+        FcmRegistrationStatus.failed,
+        lastError: error.toString(),
+      );
+      return false;
+    }
+    if (!identical(_api, api)) return false;
+    if (permission == AuthorizationStatus.denied ||
+        permission == AuthorizationStatus.notDetermined) {
+      _updateRegistration(
+        FcmRegistrationStatus.failed,
+        lastError: '通知権限が許可されていません',
+      );
+      return false;
+    }
+    String? token;
+    try {
+      token = await messaging.getToken();
+    } catch (error) {
+      if (!identical(_api, api)) return false;
+      _updateRegistration(
+        FcmRegistrationStatus.failed,
+        lastError: error.toString(),
+      );
+      return false;
+    }
+    if (!identical(_api, api)) return false;
+    if (token == null) {
+      _updateRegistration(
+        FcmRegistrationStatus.failed,
+        lastError: 'FCMトークンを取得できませんでした',
+      );
+      return false;
+    }
+    return _register(token);
   }
 
   /// Unregisters the current token (logout). Subscriptions stay in
@@ -107,6 +256,11 @@ class FcmService {
     final token = _token;
     _api = null;
     _token = null;
+    _updateRegistration(
+      FcmRegistrationStatus.idle,
+      resetError: true,
+      resetRegisteredAt: true,
+    );
     if (api != null && token != null) {
       try {
         await api.unregisterFcmToken(token);
@@ -133,5 +287,49 @@ class FcmService {
     final channelId = fcmChannelIdFromData(message.data);
     if (channelId != null) _taps.add(channelId);
   }
-}
 
+  void _updateRegistration(
+    FcmRegistrationStatus status, {
+    String? lastError,
+    bool resetError = false,
+    DateTime? lastRegisteredAt,
+    bool resetRegisteredAt = false,
+  }) {
+    _registrationStatus = status;
+    if (resetError) {
+      _lastError = null;
+    } else if (lastError != null) {
+      _lastError = lastError;
+    }
+    if (resetRegisteredAt) {
+      _lastRegisteredAt = null;
+    } else if (lastRegisteredAt != null) {
+      _lastRegisteredAt = lastRegisteredAt;
+    }
+    _notifySafely();
+  }
+
+  void _updatePermission(String? state) {
+    _permissionState = state;
+    _notifySafely();
+  }
+
+  void _updateAvailable(bool value) {
+    available = value;
+    _notifySafely();
+  }
+
+  void _notifySafely() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _tokenSub?.cancel();
+    _messageSub?.cancel();
+    _openedSub?.cancel();
+    _taps.close();
+    super.dispose();
+  }
+}

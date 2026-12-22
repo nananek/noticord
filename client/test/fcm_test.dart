@@ -67,4 +67,45 @@ void main() {
     );
     expect(jsonDecode(request.body), {'token': 'fcm-token-1'});
   });
+
+  group('FcmService registration state', () {
+    test('reregister without a session fails without throwing', () async {
+      final fcm = FcmService(notifier: FakeNotifier());
+      addTearDown(fcm.dispose);
+      var notifications = 0;
+      fcm.addListener(() => notifications++);
+
+      final result = await fcm.reregister();
+
+      expect(result, isFalse);
+      expect(fcm.registrationStatus, FcmRegistrationStatus.failed);
+      expect(fcm.lastError, 'ログインしていません');
+      expect(fcm.available, isFalse);
+      expect(fcm.lastRegisteredAt, isNull);
+      expect(notifications, greaterThan(0));
+    });
+
+    test('stop resets the registration state to idle', () async {
+      final fcm = FcmService(notifier: FakeNotifier());
+      addTearDown(fcm.dispose);
+      await fcm.reregister();
+      expect(fcm.registrationStatus, FcmRegistrationStatus.failed);
+
+      await fcm.stop();
+
+      expect(fcm.registrationStatus, FcmRegistrationStatus.idle);
+      expect(fcm.lastError, isNull);
+      expect(fcm.lastRegisteredAt, isNull);
+    });
+
+    test('stop after dispose does not throw', () async {
+      final fcm = FcmService(notifier: FakeNotifier());
+      fcm.dispose();
+
+      await fcm.stop();
+
+      expect(fcm.registrationStatus, FcmRegistrationStatus.idle);
+      expect(fcm.lastError, isNull);
+    });
+  });
 }

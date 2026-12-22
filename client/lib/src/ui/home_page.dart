@@ -6,6 +6,7 @@ import '../theme.dart';
 import '../chat/chat_controller.dart';
 import 'channel_sidebar.dart';
 import 'modal_form.dart';
+import 'settings_page.dart';
 import 'timeline.dart';
 
 class HomePage extends StatefulWidget {
@@ -70,6 +71,14 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _openUrl(Uri uri) => widget.controller.openUrl(uri);
 
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsPage(controller: widget.controller),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
@@ -114,6 +123,7 @@ class _HomePageState extends State<HomePage> {
                               chat: chat,
                               baseUrl: baseUrl,
                               onLogout: controller.logout,
+                              onOpenSettings: _openSettings,
                             ),
                           ),
                         ),
@@ -141,6 +151,10 @@ class _HomePageState extends State<HomePage> {
                         chat: chat,
                         baseUrl: baseUrl,
                         onLogout: controller.logout,
+                        onOpenSettings: () {
+                          _scaffoldKey.currentState?.closeDrawer();
+                          _openSettings();
+                        },
                         onChannelSelected: () => _scaffoldKey.currentState?.closeDrawer(),
                       ),
                     ),

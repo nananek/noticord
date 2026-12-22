@@ -10,12 +10,14 @@ class ChannelSidebar extends StatelessWidget {
     required this.chat,
     required this.baseUrl,
     required this.onLogout,
+    this.onOpenSettings,
     this.onChannelSelected,
   });
 
   final ChatController chat;
   final String baseUrl;
   final VoidCallback onLogout;
+  final VoidCallback? onOpenSettings;
   final VoidCallback? onChannelSelected;
 
   @override
@@ -70,18 +72,30 @@ class ChannelSidebar extends StatelessWidget {
                 style: const TextStyle(fontSize: 14, color: NoticordColors.muted),
               ),
               const SizedBox(height: 4),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: IconButton(
-                  onPressed: onLogout,
-                  tooltip: 'ログアウト',
-                  visualDensity: VisualDensity.compact,
-                  icon: const Icon(
-                    Icons.logout,
-                    size: 18,
-                    color: NoticordColors.muted,
+              Row(
+                children: [
+                  if (onOpenSettings != null)
+                    IconButton(
+                      onPressed: onOpenSettings,
+                      tooltip: '設定',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(
+                        Icons.settings,
+                        size: 18,
+                        color: NoticordColors.muted,
+                      ),
+                    ),
+                  IconButton(
+                    onPressed: onLogout,
+                    tooltip: 'ログアウト',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(
+                      Icons.logout,
+                      size: 18,
+                      color: NoticordColors.muted,
+                    ),
                   ),
-                ),
+                ],
               ),
             ],
           ),
