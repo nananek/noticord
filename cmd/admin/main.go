@@ -839,6 +839,12 @@ func (s *server) testPush(w http.ResponseWriter, r *http.Request) {
 // ---- SSE(リアルタイム配信) ----
 
 // events は Server-Sent Events で受信メッセージを開いている画面へ流す。
+// eventForClient は broker イベントをその接続へ届けてよいかを返す。
+// Target が空のイベントは全接続へ届ける。
+func eventForClient(ev broker.Event, clientKey string) bool {
+	return ev.Target == "" || ev.Target == clientKey
+}
+
 func (s *server) events(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -852,6 +858,7 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 
 	ch, cancel := s.broker.Subscribe()
 	defer cancel()
+	client := clientKeyFromRequest(r)
 
 	// 接続確立を即通知(EventSource の onopen を発火させる)。
 	w.Write([]byte("event: ready\ndata: {}\n\n"))
@@ -868,6 +875,9 @@ func (s *server) events(w http.ResponseWriter, r *http.Request) {
 		case ev, alive := <-ch:
 			if !alive {
 				return
+			}
+			if !eventForClient(ev, client) {
+				continue
 			}
 			switch m := ev.Data.(type) {
 			case db.Message:

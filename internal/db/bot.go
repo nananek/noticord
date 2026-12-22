@@ -363,25 +363,26 @@ type Interaction struct {
 	OriginalMessageID int64
 	CreatedAt         int64
 	ExpiresAt         int64
+	OriginClient      string
 }
 
 func CreateInteraction(d *sql.DB, i Interaction) error {
 	_, err := d.Exec(`INSERT INTO bot_interactions(
 		id,token_hash,application_id,guild_id,channel_id,message_id,user_id,custom_id,
-		status,response_type,response_data,original_message_id,created_at,expires_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		status,response_type,response_data,original_message_id,created_at,expires_at,origin_client)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		i.ID, i.TokenHash, i.ApplicationID, i.GuildID, i.ChannelID, i.MessageID, i.UserID, i.CustomID,
-		i.Status, i.ResponseType, i.ResponseData, i.OriginalMessageID, i.CreatedAt, i.ExpiresAt)
+		i.Status, i.ResponseType, i.ResponseData, i.OriginalMessageID, i.CreatedAt, i.ExpiresAt, i.OriginClient)
 	return err
 }
 
 const interactionCols = `id,token_hash,application_id,guild_id,channel_id,message_id,user_id,custom_id,
-	status,response_type,response_data,original_message_id,created_at,expires_at`
+	status,response_type,response_data,original_message_id,created_at,expires_at,origin_client`
 
 func scanInteraction(s interface{ Scan(...any) error }) (*Interaction, error) {
 	var i Interaction
 	err := s.Scan(&i.ID, &i.TokenHash, &i.ApplicationID, &i.GuildID, &i.ChannelID, &i.MessageID, &i.UserID, &i.CustomID,
-		&i.Status, &i.ResponseType, &i.ResponseData, &i.OriginalMessageID, &i.CreatedAt, &i.ExpiresAt)
+		&i.Status, &i.ResponseType, &i.ResponseData, &i.OriginalMessageID, &i.CreatedAt, &i.ExpiresAt, &i.OriginClient)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

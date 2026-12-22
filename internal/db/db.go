@@ -182,7 +182,8 @@ CREATE TABLE IF NOT EXISTS bot_interactions (
   response_data       TEXT NOT NULL DEFAULT '',
   original_message_id INTEGER NOT NULL DEFAULT 0,
   created_at          INTEGER NOT NULL,
-  expires_at          INTEGER NOT NULL
+  expires_at          INTEGER NOT NULL,
+  origin_client       TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_bot_interactions_expires ON bot_interactions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_bot_interactions_token ON bot_interactions(token_hash);
@@ -261,6 +262,8 @@ func migrate(d *sql.DB) error {
 		{"channels", "notify", "ALTER TABLE channels ADD COLUMN notify INTEGER NOT NULL DEFAULT 1"},
 		{"channels", "sound", "ALTER TABLE channels ADD COLUMN sound INTEGER NOT NULL DEFAULT 1"},
 		{"channels", "badge", "ALTER TABLE channels ADD COLUMN badge INTEGER NOT NULL DEFAULT 1"},
+		// モーダルの配信先（操作したクライアント）の記録。
+		{"bot_interactions", "origin_client", "ALTER TABLE bot_interactions ADD COLUMN origin_client TEXT NOT NULL DEFAULT ''"},
 	} {
 		ok, err := hasColumn(d, m.table, m.col)
 		if err != nil {

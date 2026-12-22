@@ -127,6 +127,27 @@ func (s *server) protect(h http.HandlerFunc) http.Handler {
 	})
 }
 
+// clientKey は認証済みリクエストの背後にいるクライアントを識別する。
+// アプリはデバイストークン、Web はセッションで区別する。モーダルの
+// ように「操作したクライアントだけ」へ届ける配信の宛先に使う。
+func clientKey(ac authContext) string {
+	if ac.device != nil {
+		return "device:" + ac.device.ID
+	}
+	if ac.sessionHash != "" {
+		return "session:" + ac.sessionHash
+	}
+	return ""
+}
+
+func clientKeyFromRequest(r *http.Request) string {
+	ac, ok := authFromRequest(r)
+	if !ok {
+		return ""
+	}
+	return clientKey(ac)
+}
+
 func authFromRequest(r *http.Request) (authContext, bool) {
 	v, ok := r.Context().Value(authCtxKey{}).(authContext)
 	return v, ok

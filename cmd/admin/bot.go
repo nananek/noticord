@@ -1244,7 +1244,7 @@ func (s *server) apiInteractionCallback(w http.ResponseWriter, r *http.Request, 
 		}
 		var modal any
 		if err := json.Unmarshal(cb.Data, &modal); err == nil {
-			s.broker.Publish(broker.Event{Type: "modal", ChannelID: i.ChannelID, Data: map[string]any{
+			s.broker.Publish(broker.Event{Type: "modal", ChannelID: i.ChannelID, Target: i.OriginClient, Data: map[string]any{
 				"interaction_id": i.ID,
 				"message_id":     strconv.FormatInt(i.MessageID, 10),
 				"modal":          modal,
@@ -1493,6 +1493,7 @@ func (s *server) interactMessage(w http.ResponseWriter, r *http.Request) {
 		MessageID:     m.ID,
 		UserID:        ids.OwnerID,
 		CustomID:      body.CustomID,
+		OriginClient:  clientKeyFromRequest(r),
 		Status:        "pending",
 		ResponseData:  "{}",
 		CreatedAt:     now.Unix(),
@@ -1573,6 +1574,7 @@ func (s *server) submitModal(w http.ResponseWriter, r *http.Request) {
 		MessageID:     i.MessageID,
 		UserID:        i.UserID,
 		CustomID:      modalCustomID,
+		OriginClient:  i.OriginClient,
 		Status:        "pending",
 		ResponseData:  "{}",
 		CreatedAt:     now.Unix(),
@@ -1598,11 +1600,6 @@ func (s *server) submitModal(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "bot_not_connected"})
 		return
 	}
-	// 回答が済んだことを SSE 購読者へ知らせ、他の端末で開いたままの
-	// モーダルを閉じさせる。
-	s.broker.Publish(broker.Event{Type: "modal_closed", ChannelID: i.ChannelID, Data: map[string]any{
-		"interaction_id": i.ID,
-	}})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

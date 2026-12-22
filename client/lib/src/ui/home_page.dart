@@ -34,7 +34,6 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     widget.controller.removeListener(_wireModal);
     _modalChat?.onModal = null;
-    _modalChat?.onModalClosed = null;
     super.dispose();
   }
 
@@ -44,44 +43,22 @@ class _HomePageState extends State<HomePage> {
     final chat = widget.controller.chat;
     if (identical(chat, _modalChat)) return;
     _modalChat?.onModal = null;
-    _modalChat?.onModalClosed = null;
     _modalChat = chat;
     chat?.onModal = _showModal;
-    chat?.onModalClosed = _closeModal;
   }
-
-  String? _openModalInteractionId;
-  BuildContext? _modalDialogContext;
 
   Future<void> _showModal(ModalRequest request) async {
     if (!mounted) return;
     final chat = _modalChat;
     if (chat == null) return;
-    _openModalInteractionId = request.interactionId;
     await showDialog<void>(
       context: context,
-      builder: (dialogContext) {
-        _modalDialogContext = dialogContext;
-        return ModalFormDialog(
-          definition: request.definition,
-          onSubmit: (values) =>
-              chat.submitModal(request.interactionId, values),
-        );
-      },
+      builder: (context) => ModalFormDialog(
+        definition: request.definition,
+        onSubmit: (values) =>
+            chat.submitModal(request.interactionId, values),
+      ),
     );
-    if (_openModalInteractionId == request.interactionId) {
-      _openModalInteractionId = null;
-      _modalDialogContext = null;
-    }
-  }
-
-  /// Closes the open modal when it was answered on another client.
-  void _closeModal(String interactionId) {
-    if (_openModalInteractionId != interactionId) return;
-    final dialogContext = _modalDialogContext;
-    if (dialogContext != null && dialogContext.mounted) {
-      Navigator.of(dialogContext).pop();
-    }
   }
 
   Future<void> _handleInteract(String messageId, String customId) async {

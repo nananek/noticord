@@ -12,6 +12,9 @@ type Event struct {
 	Type      string `json:"type"`
 	ChannelID string `json:"channel_id"`
 	Data      any    `json:"data,omitempty"`
+	// Target が空でないイベントは、そのクライアントキーを持つ接続へだけ
+	// 届ける（SSE 側で振り分ける。JSON には出さない）。
+	Target string `json:"-"`
 }
 
 // Broker は購読者へイベントをファンアウトする。イベントは取りこぼし可
