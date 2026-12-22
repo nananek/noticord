@@ -28,21 +28,12 @@ class ChannelSidebar extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           child: Row(
             children: [
-              Container(
-                width: 28,
-                height: 28,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: NoticordColors.accent,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Text(
-                  'n',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                  ),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: Image.asset(
+                  'assets/icon.png',
+                  width: 32,
+                  height: 32,
                 ),
               ),
               const SizedBox(width: 8),
