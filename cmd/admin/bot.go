@@ -16,7 +16,10 @@ import (
 
 	"noticord/internal/broker"
 	"noticord/internal/db"
+	"noticord/internal/discord"
 	"noticord/internal/gateway"
+	"noticord/internal/notify"
+	"noticord/internal/push"
 	"noticord/internal/snowflake"
 )
 
@@ -867,7 +870,40 @@ func (s *server) createBotMessage(bot *db.Bot, channelID, content, embeds, compo
 	if h := s.botHub(); h != nil {
 		h.DispatchMessageCreate(&m)
 	}
+	s.notifyBotMessage(&m)
 	return &m, nil
+}
+
+// notifyBotMessage は Bot 投稿を Webhook 受信と同じ通知(Web Push / FCM)で配信する。
+// チャンネルが notify=OFF(ミュート)なら送らない。
+func (s *server) notifyBotMessage(m *db.Message) {
+	chName := ""
+	chNotify := true
+	if ch, _ := db.GetChannel(s.db, m.ChannelID); ch != nil {
+		chName = ch.Name
+		chNotify = ch.Notify
+	}
+	if !chNotify {
+		return
+	}
+	// Webhook 受信と同じく、通知本文は本文または embed の要約、タイトルは送信者名にする。
+	var embeds []discord.Embed
+	_ = json.Unmarshal([]byte(m.Embeds), &embeds)
+	username, body := discord.Payload{
+		Username: m.Username,
+		Content:  m.Content,
+		Embeds:   embeds,
+	}.Notification("noticord")
+	title := username
+	if chName != "" {
+		title = "#" + chName + " · " + username
+	}
+	notify.Sender{DB: s.db, FCM: s.fcm, Debug: s.cfg.Debug}.Send(push.Notification{
+		Title: title,
+		Body:  body,
+		URL:   "/?c=" + m.ChannelID,
+		Tag:   "noticord-" + m.ChannelID,
+	})
 }
 
 func (s *server) updateMessageFields(m *db.Message, content, embeds, components, raw string) (*db.Message, error) {

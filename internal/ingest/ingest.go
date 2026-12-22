@@ -18,13 +18,13 @@ import (
 	"strings"
 	"time"
 
-	"context"
 	"noticord/internal/broker"
 	"noticord/internal/db"
 	"noticord/internal/discord"
 	"noticord/internal/misskey"
 
 	"noticord/internal/fcm"
+	"noticord/internal/notify"
 	"noticord/internal/push"
 )
 
@@ -387,7 +387,7 @@ func (h *Handler) deliver(w http.ResponseWriter, r *http.Request, t *db.Token, p
 	// 履歴保存・SSE 配信は済んでいるので、開いている画面には届く。
 	if chNotify {
 		// 通知クリックで該当チャンネルを開けるよう URL にチャンネル ID を載せる。
-		h.fanout(push.Notification{
+		notify.Sender{DB: h.DB, FCM: h.FCM, Debug: h.Debug}.Send(push.Notification{
 			Title: notifTitle,
 			Body:  body,
 			URL:   "/?c=" + t.ChannelID,
@@ -404,87 +404,6 @@ func (h *Handler) deliver(w http.ResponseWriter, r *http.Request, t *db.Token, p
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// fanout は全購読へ Web Push を送り、失効した購読(404/410)を削除する。
-func (h *Handler) fanout(n push.Notification) {
-	v, err := db.LoadVAPID(h.DB)
-	if err != nil || v.Public == "" || v.Private == "" {
-		log.Printf("vapid not ready, skip push: %v", err)
-		return
-	}
-	subs, err := db.ListSubscriptions(h.DB)
-	if err != nil {
-		log.Printf("list subscriptions: %v", err)
-		return
-	}
-	h.debugf("fanout to %d subscription(s)", len(subs))
-	// 購読へは並列に送る。各送信は push.Timeout で打ち切られるので、応答しない購読が
-	// あっても Webhook への応答が保留されるのは最大でもその程度に収まる。
-	for _, res := range push.New(v, h.Debug).SendAll(subs, n) {
-		sub, status, err := res.Sub, res.Status, res.Err
-		host := push.EndpointHost(sub.Endpoint)
-		if err != nil {
-			// エラーは常時出す。送信先ホスト(apple/fcm 等)を添える。
-			log.Printf("push send error host=%s id=%d err=%v", host, sub.ID, err)
-			continue
-		}
-		// 送信先ホストとプッシュサービスの返却ステータスを記録する。
-		// 2xx 以外(特に 4xx)が iPhone だけ届かない原因の手がかりになる。
-		h.debugf("push sent host=%s id=%d status=%d", host, sub.ID, status)
-		if status == http.StatusNotFound || status == http.StatusGone {
-			_ = db.DeleteSubscriptionByEndpoint(h.DB, sub.Endpoint)
-			log.Printf("pruned expired subscription host=%s id=%d (status=%d)", host, sub.ID, status)
-		} else if status >= 400 {
-			// 失効以外の拒否(例: 4xx/5xx)は常時警告する。
-			log.Printf("push rejected host=%s id=%d status=%d", host, sub.ID, status)
-		}
-	}
-	h.fanoutFCM(n)
-}
-
-// fanoutFCM は登録済み端末へ FCM を送る。FCM が無効な構成では Sender が
-// nil のため何もしない。失効したトークン(UNREGISTERED)は登録から掃除する。
-func (h *Handler) fanoutFCM(n push.Notification) {
-	if h.FCM == nil {
-		return
-	}
-	regs, err := db.ListFCMTokens(h.DB)
-	if err != nil {
-		log.Printf("list fcm tokens: %v", err)
-		return
-	}
-	if len(regs) == 0 {
-		return
-	}
-	tokens := make([]string, 0, len(regs))
-	for _, reg := range regs {
-		tokens = append(tokens, reg.Token)
-	}
-	data := map[string]string{}
-	if n.URL != "" {
-		data["url"] = n.URL
-	}
-	if n.Tag != "" {
-		data["tag"] = n.Tag
-	}
-	h.debugf("fanout fcm to %d device(s)", len(tokens))
-	for _, res := range h.FCM.Send(context.Background(), tokens, fcm.Message{
-		Title: n.Title,
-		Body:  n.Body,
-		Data:  data,
-	}) {
-		if res.Unregistered {
-			_ = db.DeleteFCMTokenByValue(h.DB, res.Token)
-			log.Printf("pruned unregistered fcm token (status=%d)", res.Status)
-			continue
-		}
-		if res.Err != nil {
-			log.Printf("fcm send error: %v", res.Err)
-			continue
-		}
-		h.debugf("fcm sent status=%d", res.Status)
-	}
 }
 
 // parsePayload は JSON / form(payload_json) / multipart(payload_json) を受ける。
