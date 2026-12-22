@@ -85,6 +85,22 @@ void main() {
       expect(deleted?.deletedId, '7');
     });
 
+    test('parses modal_closed payloads', () {
+      final closed = RealtimeEvent.parse(
+        const SseEvent(
+          data: '{"type":"modal_closed","channel_id":"c1","data":{"interaction_id":"42"}}',
+        ),
+      );
+      expect(closed?.type, RealtimeEventType.modalClosed);
+      expect(closed?.interactionId, '42');
+      expect(
+        RealtimeEvent.parse(
+          const SseEvent(data: '{"type":"modal_closed","channel_id":"c1","data":{}}'),
+        ),
+        isNull,
+      );
+    });
+
     test('ignores ready markers, unknown types and malformed payloads', () {
       expect(RealtimeEvent.parse(const SseEvent(event: 'ready', data: '{}')), isNull);
       expect(RealtimeEvent.parse(const SseEvent(data: '{"type":"unknown","channel_id":"c1"}')), isNull);

@@ -2771,6 +2771,14 @@ function connectSSE() {
       openInteractionModal(m);
       return;
     }
+    if (ev.type === 'modal_closed') {
+      // 他の端末で回答済みなら、この画面のモーダルも閉じる。
+      if (m && m.interaction_id && m.interaction_id === modalInteractionId) {
+        modalInteractionId = null;
+        closeModals();
+      }
+      return;
+    }
     if (ev.channel_id === state.current) {
       appendMessage(m);
     } else {

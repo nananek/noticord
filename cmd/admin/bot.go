@@ -1598,6 +1598,11 @@ func (s *server) submitModal(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "bot_not_connected"})
 		return
 	}
+	// 回答が済んだことを SSE 購読者へ知らせ、他の端末で開いたままの
+	// モーダルを閉じさせる。
+	s.broker.Publish(broker.Event{Type: "modal_closed", ChannelID: i.ChannelID, Data: map[string]any{
+		"interaction_id": i.ID,
+	}})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
