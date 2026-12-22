@@ -9,10 +9,11 @@ import 'src/auth/auth_repository.dart';
 import 'src/auth/session_store.dart';
 import 'src/notifications/fcm_service.dart';
 import 'src/notifications/notification_service.dart';
+import 'src/notifications/notification_settings.dart';
 import 'src/platform/external_browser.dart';
 import 'src/realtime/realtime_client.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final httpClient = http.Client();
   final store = SecureSessionStore(const FlutterSecureStorage());
@@ -22,11 +23,16 @@ void main() {
     browser: browser,
     httpClient: httpClient,
   );
-  final notifier = FlutterLocalNotifier();
+  final notificationSettings = NotificationSettings();
+  await notificationSettings.load();
+  final notifier = FlutterLocalNotifier(
+    isEnabled: () => notificationSettings.enabled,
+  );
   final controller = AppController(
     auth: auth,
     notifications: notifier,
     fcm: FcmService(notifier: notifier),
+    notificationSettings: notificationSettings,
     browser: browser,
     createApi: (session) => ApiClient(
       baseUrl: session.baseUrl,

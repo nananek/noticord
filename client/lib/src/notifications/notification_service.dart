@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter_local_notifications/flutter_local_notifications.dart' hide Message;
+import 'package:flutter_local_notifications/flutter_local_notifications.dart'
+    hide Message;
 
 import '../models/models.dart';
 
@@ -37,10 +38,20 @@ abstract class LocalNotifier {
 }
 
 class FlutterLocalNotifier implements LocalNotifier {
-  FlutterLocalNotifier({FlutterLocalNotificationsPlugin? plugin})
-    : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
+  FlutterLocalNotifier({
+    FlutterLocalNotificationsPlugin? plugin,
+    this.isEnabled,
+  }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
 
   final FlutterLocalNotificationsPlugin _plugin;
+
+  /// Reports the user's notification on/off choice. Both display paths
+  /// (SSE foreground notifications and FCM pushes) go through this class,
+  /// so gating here stops every local notification with one switch.
+  /// Null means notifications are always on.
+  final bool Function()? isEnabled;
+
+  bool get _enabled => isEnabled?.call() ?? true;
   bool _initialized = false;
   int _nextId = 1000;
   final Map<String, List<int>> _idsByChannel = {};
@@ -87,7 +98,9 @@ class FlutterLocalNotifier implements LocalNotifier {
         }
       }
       await _plugin
-          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >()
           ?.requestNotificationsPermission();
     } catch (_) {
       // Notification support is optional; SSE updates still work without it.
@@ -121,6 +134,7 @@ class FlutterLocalNotifier implements LocalNotifier {
     required String channelName,
     required Message message,
   }) async {
+    if (!_enabled) return;
     if (!_initialized) await initialize();
     if (!_initialized) return;
     final body = _normalizeBody(message.notificationBody);
@@ -134,6 +148,7 @@ class FlutterLocalNotifier implements LocalNotifier {
     required String title,
     required String body,
   }) async {
+    if (!_enabled) return;
     if (!_initialized) await initialize();
     if (!_initialized) return;
     final normalized = _normalizeBody(body);

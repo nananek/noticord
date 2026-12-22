@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_controller.dart';
+import '../models/models.dart';
 import '../theme.dart';
 import 'component_buttons.dart';
 import 'message_tile.dart';
@@ -27,6 +28,7 @@ class _TimelineState extends State<Timeline> {
   String? _lastSelectedId;
   int _lastMessageCount = 0;
   String? _lastMessageId;
+  List<Message>? _lastMessages;
 
   @override
   void initState() {
@@ -58,6 +60,7 @@ class _TimelineState extends State<Timeline> {
     _lastSelectedId = chat.selected?.id;
     _lastMessageCount = chat.messages.length;
     _lastMessageId = chat.messages.isEmpty ? null : chat.messages.last.id;
+    _lastMessages = chat.messages;
   }
 
   void _onScroll() {
@@ -83,21 +86,32 @@ class _TimelineState extends State<Timeline> {
     final lastId = count == 0 ? null : chat.messages.last.id;
     final channelChanged = selectedId != _lastSelectedId;
     final appended = count > _lastMessageCount && lastId != _lastMessageId;
+    final listChanged = !identical(chat.messages, _lastMessages);
+    // Whether the user is at the bottom must be read before the list
+    // rebuilds: after the rebuild, maxScrollExtent already reflects the
+    // new content and the old reading position is lost.
+    final wasAtBottom =
+        _scroll.hasClients &&
+        _scroll.position.maxScrollExtent - _scroll.position.pixels < 120;
     _lastSelectedId = selectedId;
     _lastMessageCount = count;
     _lastMessageId = lastId;
+    _lastMessages = chat.messages;
     if (channelChanged) {
       if (_showJump) setState(() => _showJump = false);
       _scrollToBottom();
-    } else if (appended) {
-      // Follow new messages only while the user is already at the
-      // bottom. When they are reading older messages, keep their
-      // place; the scroll listener offers the jump button instead.
+    } else if (appended || (wasAtBottom && listChanged)) {
+      // Follow changes only while the user is already at the bottom.
+      // This covers updates to an existing message as well as appends:
+      // a component button press can change a message's height through
+      // an update event, and keeping the old offset would shift the
+      // view up even though the user was reading the latest messages.
+      // When they are reading older messages, keep their place; the
+      // scroll listener offers the jump button instead.
       if (!_scroll.hasClients) {
+        if (appended) _scrollToBottom();
+      } else if (wasAtBottom) {
         _scrollToBottom();
-      } else {
-        final pos = _scroll.position;
-        if (pos.maxScrollExtent - pos.pixels < 120) _scrollToBottom();
       }
     }
   }
@@ -138,7 +152,10 @@ class _TimelineState extends State<Timeline> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Text(
               chat.loadMessageError!,
-              style: const TextStyle(fontSize: 14, color: NoticordColors.danger),
+              style: const TextStyle(
+                fontSize: 14,
+                color: NoticordColors.danger,
+              ),
             ),
           ),
         Expanded(
