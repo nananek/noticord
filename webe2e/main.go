@@ -12,6 +12,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -50,18 +51,26 @@ func startBrowser() (context.Context, context.CancelFunc, error) {
 	for attempt := 1; attempt <= 3; attempt++ {
 		allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
 		ctx, cancelCtx := chromedp.NewContext(allocCtx)
-		startCtx, cancelStart := context.WithTimeout(ctx, 30*time.Second)
-		err := chromedp.Run(startCtx)
-		cancelStart()
-		if err == nil {
-			cancel := func() {
-				cancelCtx()
-				cancelAlloc()
+		// The startup probe must run on ctx itself: chromedp treats the
+		// context of the first Run as the browser's owner, so probing on
+		// a derived context and canceling it kills the browser at once.
+		// Enforce the startup deadline from outside instead.
+		done := make(chan error, 1)
+		go func() { done <- chromedp.Run(ctx) }()
+		select {
+		case err := <-done:
+			if err == nil {
+				cancel := func() {
+					cancelCtx()
+					cancelAlloc()
+				}
+				return ctx, cancel, nil
 			}
-			return ctx, cancel, nil
+			lastErr = err
+		case <-time.After(30 * time.Second):
+			lastErr = errors.New("browser start timed out")
 		}
-		lastErr = err
-		fmt.Printf("browser start attempt %d/3 failed: %v\n", attempt, err)
+		fmt.Printf("browser start attempt %d/3 failed: %v\n", attempt, lastErr)
 		cancelCtx()
 		cancelAlloc()
 	}
