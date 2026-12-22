@@ -26,6 +26,77 @@ void main() {
     });
   });
 
+
+  group('parseInlineMarkdown', () {
+    test('plain text stays one text segment', () {
+      final segments = parseInlineMarkdown('hello ** world');
+      expect(segments, hasLength(1));
+      expect(segments.single, isA<InlineText>());
+    });
+
+    test('bold, italic, underline and strike parse as containers', () {
+      final bold = parseInlineMarkdown('**太字**').single as InlineBold;
+      expect((bold.children.single as InlineText).text, '太字');
+      expect(parseInlineMarkdown('*斜体*').single, isA<InlineItalic>());
+      expect(parseInlineMarkdown('__下線__').single, isA<InlineUnderline>());
+      expect(parseInlineMarkdown('~~取消~~').single, isA<InlineStrike>());
+    });
+
+    test('inline code stays literal', () {
+      final code = parseInlineMarkdown('`**not bold**`').single as InlineCode;
+      expect(code.text, '**not bold**');
+    });
+
+    test('link parses label children and url', () {
+      final link =
+          parseInlineMarkdown('[**文書**](https://example.com)').single
+              as InlineLink;
+      expect(link.url, 'https://example.com');
+      expect(link.children.single, isA<InlineBold>());
+    });
+
+    test('containers nest', () {
+      final bold = parseInlineMarkdown('**a `b` c**').single as InlineBold;
+      expect(bold.children, hasLength(3));
+      expect(bold.children[1], isA<InlineCode>());
+    });
+
+    test('discord timestamps become formatted text', () {
+      final segment = parseInlineMarkdown('<t:1700000000>').single;
+      expect(segment, isA<InlineText>());
+      expect(
+        (segment as InlineText).text,
+        formatDiscordTimestamp(1700000000, null),
+      );
+    });
+  });
+
+  testWidgets('inline markdown renders bold and code spans', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: InlineMarkdownText(
+            text: '**太字** と `code` です',
+            style: TextStyle(fontSize: 16),
+          ),
+        ),
+      ),
+    );
+    final rich = tester.widget<Text>(find.byType(Text).first);
+    final spans = <TextSpan>[];
+    void walk(InlineSpan span) {
+      if (span is TextSpan) {
+        spans.add(span);
+        span.children?.forEach(walk);
+      }
+    }
+
+    walk(rich.textSpan!);
+    final bold = spans.firstWhere((s) => s.text == '太字');
+    expect(bold.style?.fontWeight, FontWeight.w700);
+    final code = spans.firstWhere((s) => s.text == 'code');
+    expect(code.style?.fontFamily, 'monospace');
+  });
   testWidgets('code block shows line numbers and opens full text in a dialog', (
     tester,
   ) async {

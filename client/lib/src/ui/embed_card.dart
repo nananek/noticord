@@ -1,14 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/models.dart';
-import 'discord_timestamp.dart';
 import 'message_content.dart';
 import '../theme.dart';
 
 class EmbedCard extends StatelessWidget {
-  const EmbedCard({super.key, required this.embed});
+  const EmbedCard({super.key, required this.embed, this.onOpenUrl});
 
   final Embed embed;
+  final ValueChanged<Uri>? onOpenUrl;
 
   Color get _accent {
     final value = embed.color;
@@ -51,20 +51,24 @@ class EmbedCard extends StatelessWidget {
                     if (embed.title.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          renderDiscordTimestamps(embed.title),
+                        child: InlineMarkdownText(
+                          text: embed.title,
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
                             height: 1.4,
                             color: NoticordColors.fg,
                           ),
+                          onOpenUrl: onOpenUrl,
                         ),
                       ),
                     if (embed.description.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
-                        child: MessageContent(content: embed.description),
+                        child: MessageContent(
+                          content: embed.description,
+                          onOpenUrl: onOpenUrl,
+                        ),
                       ),
                     for (final field in embed.fields)
                       Padding(
@@ -73,16 +77,20 @@ class EmbedCard extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             if (field.name.isNotEmpty)
-                              Text(
-                                field.name,
+                              InlineMarkdownText(
+                                text: field.name,
                                 style: const TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,
                                   color: NoticordColors.fg,
                                 ),
+                                onOpenUrl: onOpenUrl,
                               ),
                             if (field.value.isNotEmpty)
-                              MessageContent(content: field.value),
+                              MessageContent(
+                                content: field.value,
+                                onOpenUrl: onOpenUrl,
+                              ),
                           ],
                         ),
                       ),

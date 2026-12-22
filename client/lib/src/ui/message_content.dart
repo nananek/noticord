@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
@@ -42,9 +43,10 @@ List<ContentSegment> parseMessageContent(String src) {
 /// styled code blocks (line numbers, horizontal scrolling, collapsing
 /// of long blocks), matching the Web front-end.
 class MessageContent extends StatelessWidget {
-  const MessageContent({super.key, required this.content});
+  const MessageContent({super.key, required this.content, this.onOpenUrl});
 
   final String content;
+  final ValueChanged<Uri>? onOpenUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -54,13 +56,14 @@ class MessageContent extends StatelessWidget {
         case TextSegment(:final text):
           if (text.trim().isNotEmpty) {
             children.add(
-              Text(
-                renderDiscordTimestamps(text.trim()),
+              InlineMarkdownText(
+                text: text.trim(),
                 style: const TextStyle(
                   fontSize: 16,
                   height: 1.6,
                   color: NoticordColors.fg,
                 ),
+                onOpenUrl: onOpenUrl,
               ),
             );
           }
@@ -277,6 +280,205 @@ class CodeBlockView extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A piece of inline Markdown, mirroring the subset the Web front-end's
+/// `markdownInline` handles: links, inline code, bold, underline,
+/// strikethrough and italic. Discord timestamps become plain text.
+sealed class InlineSegment {
+  const InlineSegment();
+}
+
+class InlineText extends InlineSegment {
+  const InlineText(this.text);
+  final String text;
+}
+
+class InlineCode extends InlineSegment {
+  const InlineCode(this.text);
+  final String text;
+}
+
+class InlineBold extends InlineSegment {
+  const InlineBold(this.children);
+  final List<InlineSegment> children;
+}
+
+class InlineItalic extends InlineSegment {
+  const InlineItalic(this.children);
+  final List<InlineSegment> children;
+}
+
+class InlineUnderline extends InlineSegment {
+  const InlineUnderline(this.children);
+  final List<InlineSegment> children;
+}
+
+class InlineStrike extends InlineSegment {
+  const InlineStrike(this.children);
+  final List<InlineSegment> children;
+}
+
+class InlineLink extends InlineSegment {
+  const InlineLink(this.children, this.url);
+  final List<InlineSegment> children;
+  final String url;
+}
+
+final RegExp _inlinePattern = RegExp(
+  r'\[([^\]]+)\]\((https?://[^\s)]+)\)'
+  r'|`([^`]+)`'
+  r'|\*\*([^*]+)\*\*'
+  r'|__([^_]+)__'
+  r'|~~([^~]+)~~'
+  r'|\*([^*]+)\*'
+  r'|<t:(\d{1,15})(?::([tTdDfFR]))?>',
+);
+
+/// Splits [src] into inline Markdown segments. Container segments
+/// (bold, links, ...) parse their inner text recursively; code spans
+/// stay literal.
+List<InlineSegment> parseInlineMarkdown(String src) {
+  final segments = <InlineSegment>[];
+  var last = 0;
+  for (final m in _inlinePattern.allMatches(src)) {
+    if (m.start > last) {
+      segments.add(InlineText(src.substring(last, m.start)));
+    }
+    if (m.group(1) != null) {
+      segments.add(InlineLink(parseInlineMarkdown(m.group(1)!), m.group(2)!));
+    } else if (m.group(3) != null) {
+      segments.add(InlineCode(m.group(3)!));
+    } else if (m.group(4) != null) {
+      segments.add(InlineBold(parseInlineMarkdown(m.group(4)!)));
+    } else if (m.group(5) != null) {
+      segments.add(InlineUnderline(parseInlineMarkdown(m.group(5)!)));
+    } else if (m.group(6) != null) {
+      segments.add(InlineStrike(parseInlineMarkdown(m.group(6)!)));
+    } else if (m.group(7) != null) {
+      segments.add(InlineItalic(parseInlineMarkdown(m.group(7)!)));
+    } else if (m.group(8) != null) {
+      final unix = int.tryParse(m.group(8)!);
+      segments.add(
+        InlineText(
+          unix == null
+              ? m.group(0)!
+              : formatDiscordTimestamp(unix, m.group(9)),
+        ),
+      );
+    }
+    last = m.end;
+  }
+  if (last < src.length) segments.add(InlineText(src.substring(last)));
+  return segments;
+}
+
+/// Renders one run of text with inline Markdown applied on top of
+/// [style]. Used for message bodies (via [MessageContent]) and for
+/// embed titles and field names, matching the Web front-end.
+class InlineMarkdownText extends StatefulWidget {
+  const InlineMarkdownText({
+    super.key,
+    required this.text,
+    required this.style,
+    this.onOpenUrl,
+  });
+
+  final String text;
+  final TextStyle style;
+  final ValueChanged<Uri>? onOpenUrl;
+
+  @override
+  State<InlineMarkdownText> createState() => _InlineMarkdownTextState();
+}
+
+class _InlineMarkdownTextState extends State<InlineMarkdownText> {
+  final List<TapGestureRecognizer> _recognizers = [];
+
+  @override
+  void dispose() {
+    for (final recognizer in _recognizers) {
+      recognizer.dispose();
+    }
+    super.dispose();
+  }
+
+  TextSpan _buildSpan(InlineSegment segment, TextStyle style) {
+    switch (segment) {
+      case InlineText(:final text):
+        return TextSpan(text: text, style: style);
+      case InlineCode(:final text):
+        return TextSpan(
+          text: text,
+          style: style.copyWith(
+            fontFamily: 'monospace',
+            backgroundColor: NoticordColors.surfaceAlt,
+          ),
+        );
+      case InlineBold(:final children):
+        final bold = style.copyWith(fontWeight: FontWeight.w700);
+        return TextSpan(
+          style: bold,
+          children: [for (final child in children) _buildSpan(child, bold)],
+        );
+      case InlineItalic(:final children):
+        final italic = style.copyWith(fontStyle: FontStyle.italic);
+        return TextSpan(
+          style: italic,
+          children: [for (final child in children) _buildSpan(child, italic)],
+        );
+      case InlineUnderline(:final children):
+        final underlined = style.copyWith(decoration: TextDecoration.underline);
+        return TextSpan(
+          style: underlined,
+          children: [
+            for (final child in children) _buildSpan(child, underlined),
+          ],
+        );
+      case InlineStrike(:final children):
+        final struck = style.copyWith(decoration: TextDecoration.lineThrough);
+        return TextSpan(
+          style: struck,
+          children: [for (final child in children) _buildSpan(child, struck)],
+        );
+      case InlineLink(:final children, :final url):
+        final linkStyle = style.copyWith(
+          color: NoticordColors.accent,
+          decoration: TextDecoration.underline,
+        );
+        TapGestureRecognizer? recognizer;
+        final onOpenUrl = widget.onOpenUrl;
+        final uri = Uri.tryParse(url);
+        if (onOpenUrl != null && uri != null) {
+          recognizer = TapGestureRecognizer()..onTap = () => onOpenUrl(uri);
+          _recognizers.add(recognizer);
+        }
+        return TextSpan(
+          style: linkStyle,
+          recognizer: recognizer,
+          children: [
+            for (final child in children) _buildSpan(child, linkStyle),
+          ],
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    for (final recognizer in _recognizers) {
+      recognizer.dispose();
+    }
+    _recognizers.clear();
+    return Text.rich(
+      TextSpan(
+        style: widget.style,
+        children: [
+          for (final segment in parseInlineMarkdown(widget.text))
+            _buildSpan(segment, widget.style),
+        ],
       ),
     );
   }
