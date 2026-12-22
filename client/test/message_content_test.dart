@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noticord_client/src/ui/discord_timestamp.dart';
 import 'package:noticord_client/src/ui/message_content.dart';
 
 void main() {
