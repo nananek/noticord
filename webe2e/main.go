@@ -32,22 +32,56 @@ func check(name string, ok bool, detail string) {
 	}
 }
 
+// startBrowser launches headless Chrome and waits until it accepts
+// commands. CI runners occasionally fail to bring Chrome up at all
+// ("websocket url timeout reached"), and one failed start used to fail
+// every check through the shared deadline. Startup therefore gets its
+// own short timeout and a fresh allocator per attempt, up to 3 tries.
+// disable-dev-shm-usage matters on hosted runners, whose /dev/shm is
+// small enough to stall renderer startup.
+func startBrowser() (context.Context, context.CancelFunc, error) {
+	opts := append(chromedp.DefaultExecAllocatorOptions[:],
+		chromedp.NoSandbox,
+		chromedp.Headless,
+		chromedp.DisableGPU,
+		chromedp.Flag("disable-dev-shm-usage", true),
+	)
+	var lastErr error
+	for attempt := 1; attempt <= 3; attempt++ {
+		allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
+		ctx, cancelCtx := chromedp.NewContext(allocCtx)
+		startCtx, cancelStart := context.WithTimeout(ctx, 30*time.Second)
+		err := chromedp.Run(startCtx)
+		cancelStart()
+		if err == nil {
+			cancel := func() {
+				cancelCtx()
+				cancelAlloc()
+			}
+			return ctx, cancel, nil
+		}
+		lastErr = err
+		fmt.Printf("browser start attempt %d/3 failed: %v\n", attempt, err)
+		cancelCtx()
+		cancelAlloc()
+	}
+	return nil, nil, lastErr
+}
+
 func main() {
 	base := os.Getenv("WEBE2E_BASE_URL")
 	if base == "" {
 		base = "http://127.0.0.1:18098"
 	}
 
-	opts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.NoSandbox,
-		chromedp.Headless,
-		chromedp.DisableGPU,
-	)
-	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
-	defer cancelAlloc()
-	ctx, cancelCtx := chromedp.NewContext(allocCtx)
-	defer cancelCtx()
-	ctx, cancelTimeout := context.WithTimeout(ctx, 90*time.Second)
+	browserCtx, cancelBrowser, err := startBrowser()
+	if err != nil {
+		check("ブラウザが起動する", false, fmt.Sprint(err))
+		fmt.Printf("WEB E2E FAIL (%d 件)\n", failures)
+		os.Exit(1)
+	}
+	defer cancelBrowser()
+	ctx, cancelTimeout := context.WithTimeout(browserCtx, 120*time.Second)
 	defer cancelTimeout()
 
 	var mu sync.Mutex
@@ -66,7 +100,7 @@ func main() {
 		mu.Unlock()
 	})
 
-	err := chromedp.Run(ctx,
+	err = chromedp.Run(ctx,
 		chromedp.Navigate(base+"/"),
 		chromedp.WaitVisible("#loginScreen", chromedp.ByID),
 		chromedp.WaitVisible("#loginUsername", chromedp.ByID),
