@@ -10,8 +10,24 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"noticord/internal/broker"
 	"noticord/internal/db"
 )
+
+func TestEventForClient(t *testing.T) {
+	if !eventForClient(broker.Event{}, "session:x") {
+		t.Fatal("untargeted events must reach everyone")
+	}
+	if !eventForClient(broker.Event{Target: "session:x"}, "session:x") {
+		t.Fatal("targeted event must reach its client")
+	}
+	if eventForClient(broker.Event{Target: "session:x"}, "session:y") {
+		t.Fatal("targeted event must not reach other clients")
+	}
+	if eventForClient(broker.Event{Target: "session:x"}, "") {
+		t.Fatal("targeted event must not reach unidentified clients")
+	}
+}
 
 // TestModalCallbackPublishesAndSubmitDispatches は、ボタン押下 → モーダル応答
 // （type 9）の SSE 配送 → クライアントからの送信 → MODAL_SUBMIT（type 5）の
@@ -80,11 +96,15 @@ func TestModalCallbackPublishesAndSubmitDispatches(t *testing.T) {
 		t.Fatalf("modal callback: %d %s", resp.StatusCode, body)
 	}
 
-	// SSE 購読者へ modal イベントが届く。
+	// SSE 購読者へ modal イベントが届く。宛先は操作したクライアント
+	// （このテストでは cookie のセッション）だけに絞られている。
 	select {
 	case ev := <-events:
 		if ev.Type != "modal" {
 			t.Fatalf("event type = %q, want modal", ev.Type)
+		}
+		if want := "session:" + hashToken(cookie.Value); ev.Target != want {
+			t.Fatalf("event target = %q, want %q", ev.Target, want)
 		}
 		data, ok := ev.Data.(map[string]any)
 		if !ok {
@@ -120,23 +140,6 @@ func TestModalCallbackPublishesAndSubmitDispatches(t *testing.T) {
 	comp := rows[0].(map[string]any)["components"].([]any)[0].(map[string]any)
 	if comp["custom_id"] != "answer" || comp["value"] != "進捗はどうですか" {
 		t.Fatalf("submit component = %v", comp)
-	}
-
-	// 回答が済むと modal_closed が SSE 購読者へ届く（他の端末のモーダルを閉じるため）。
-	select {
-	case ev := <-events:
-		if ev.Type != "modal_closed" {
-			t.Fatalf("event type = %q, want modal_closed", ev.Type)
-		}
-		data, ok := ev.Data.(map[string]any)
-		if !ok {
-			t.Fatalf("event data type %T", ev.Data)
-		}
-		if data["interaction_id"] != iid {
-			t.Fatalf("closed interaction_id = %v, want %v", data["interaction_id"], iid)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("modal_closed event was not published")
 	}
 
 	// 二重送信は 409。
