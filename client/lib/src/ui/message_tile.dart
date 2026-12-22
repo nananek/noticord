@@ -88,7 +88,7 @@ class MessageTile extends StatelessWidget {
                     if (message.content.trim().isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 2),
-                        child: MessageContent(content: message.content),
+                        child: MessageContent(content: message.content, onOpenUrl: onOpenUrl),
                       ),
                     for (final embed in embeds)
                       Padding(
@@ -97,7 +97,7 @@ class MessageTile extends StatelessWidget {
                         // slide under the avatar. Shift embeds right so
                         // their left edge aligns with the name row (56px).
                         padding: const EdgeInsets.only(left: 36),
-                        child: EmbedCard(embed: embed),
+                        child: EmbedCard(embed: embed, onOpenUrl: onOpenUrl),
                       ),
                     if (message.components.isNotEmpty)
                       ComponentButtons(
