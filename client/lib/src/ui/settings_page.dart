@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
 import '../notifications/fcm_service.dart';
+import '../notifications/notification_settings.dart';
 import '../theme.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -51,7 +53,8 @@ class SettingsPage extends StatelessWidget {
 
   Widget _buildNotificationSection(BuildContext context) {
     final fcm = controller.fcm;
-    if (fcm == null) {
+    final settings = controller.notificationSettings;
+    if (fcm == null && settings == null) {
       return const _SectionCard(
         title: '通知',
         children: [
@@ -63,65 +66,77 @@ class SettingsPage extends StatelessWidget {
       );
     }
     return AnimatedBuilder(
-      animation: fcm,
+      animation: Listenable.merge([fcm, settings]),
       builder: (context, _) {
         final registering =
-            fcm.registrationStatus == FcmRegistrationStatus.registering;
+            fcm?.registrationStatus == FcmRegistrationStatus.registering;
         return _SectionCard(
           title: '通知',
           children: [
-            _SettingRow(
-              label: 'FCM',
-              value: fcm.available ? '利用可能' : '利用不可（このビルドにはFirebase設定がありません）',
-            ),
-            _SettingRow(
-              label: '通知権限',
-              value: _permissionLabel(fcm.permissionState),
-            ),
-            _SettingRow(
-              label: 'サーバー登録',
-              value: _registrationLabel(fcm.registrationStatus),
-              detail: fcm.lastRegisteredAt == null
-                  ? null
-                  : '最終登録: ${_formatDateTime(fcm.lastRegisteredAt!)}',
-            ),
-            if (fcm.lastError != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                fcm.lastError!,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: Theme.of(context).colorScheme.error,
+            if (settings != null) _NotificationToggle(settings: settings),
+            if (settings != null && fcm != null) const SizedBox(height: 8),
+            if (fcm == null)
+              const Text(
+                'FCMが設定されていません。',
+                style: TextStyle(fontSize: 14, color: NoticordColors.muted),
+              )
+            else ...[
+              _SettingRow(
+                label: 'FCM',
+                value: fcm.available ? '利用可能' : '利用不可（このビルドにはFirebase設定がありません）',
+              ),
+              // The permission state comes from Firebase Messaging, which
+              // does not run on Linux; the row would stay at 不明 forever.
+              if (defaultTargetPlatform != TargetPlatform.linux)
+                _SettingRow(
+                  label: '通知権限',
+                  value: _permissionLabel(fcm.permissionState),
+                ),
+              _SettingRow(
+                label: 'サーバー登録',
+                value: _registrationLabel(fcm.registrationStatus),
+                detail: fcm.lastRegisteredAt == null
+                    ? null
+                    : '最終登録: ${_formatDateTime(fcm.lastRegisteredAt!)}',
+              ),
+              if (fcm.lastError != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  fcm.lastError!,
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              FilledButton(
+                onPressed: registering ? null : () => _reregister(context, fcm),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (registering) ...[
+                      const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: NoticordColors.fg,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    const Flexible(child: Text(_reregisterLabel)),
+                  ],
                 ),
               ),
-            ],
-            const SizedBox(height: 16),
-            FilledButton(
-              onPressed: registering ? null : () => _reregister(context, fcm),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (registering) ...[
-                    const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: NoticordColors.fg,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  const Flexible(child: Text(_reregisterLabel)),
-                ],
+              const SizedBox(height: 8),
+              const Text(
+                '通知権限の状態を確認し、この端末をサーバーに再登録します。',
+                style: TextStyle(fontSize: 13, color: NoticordColors.muted),
               ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              '通知権限の状態を確認し、この端末をサーバーに再登録します。',
-              style: TextStyle(fontSize: 13, color: NoticordColors.muted),
-            ),
+            ],
           ],
         );
       },
@@ -170,6 +185,41 @@ class SettingsPage extends StatelessWidget {
     String two(int number) => number.toString().padLeft(2, '0');
     return '${local.year}/${two(local.month)}/${two(local.day)} '
         '${two(local.hour)}:${two(local.minute)}';
+  }
+}
+
+class _NotificationToggle extends StatelessWidget {
+  const _NotificationToggle({required this.settings});
+
+  final NotificationSettings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        const Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '通知',
+                style: TextStyle(fontSize: 16, color: NoticordColors.fg),
+              ),
+              SizedBox(height: 2),
+              Text(
+                'オフにすると、新着メッセージの通知を表示しません。',
+                style: TextStyle(fontSize: 13, color: NoticordColors.muted),
+              ),
+            ],
+          ),
+        ),
+        Switch(
+          value: settings.enabled,
+          onChanged: (value) => settings.setEnabled(value),
+        ),
+      ],
+    );
   }
 }
 

@@ -90,7 +90,15 @@ class MessageTile extends StatelessWidget {
                         padding: const EdgeInsets.only(top: 2),
                         child: MessageContent(content: message.content),
                       ),
-                    for (final embed in embeds) EmbedCard(embed: embed),
+                    for (final embed in embeds)
+                      Padding(
+                        // The body column starts at 20px while the avatar
+                        // is 40px wide, so an embed card placed here would
+                        // slide under the avatar. Shift embeds right so
+                        // their left edge aligns with the name row (56px).
+                        padding: const EdgeInsets.only(left: 36),
+                        child: EmbedCard(embed: embed),
+                      ),
                     if (message.components.isNotEmpty)
                       ComponentButtons(
                         messageId: message.id,

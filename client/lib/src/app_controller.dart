@@ -8,6 +8,7 @@ import 'auth/session_store.dart';
 import 'chat/chat_controller.dart';
 import 'notifications/fcm_service.dart';
 import 'notifications/notification_service.dart';
+import 'notifications/notification_settings.dart';
 import 'platform/external_browser.dart';
 import 'realtime/sse.dart';
 
@@ -22,14 +23,17 @@ class AppController extends ChangeNotifier {
     required this.createApi,
     required this.createEvents,
     this.fcm,
+    this.notificationSettings,
   });
 
   final AuthRepository auth;
   final LocalNotifier notifications;
   final FcmService? fcm;
+  final NotificationSettings? notificationSettings;
   final ExternalBrowser browser;
   final ApiClient Function(StoredSession session) createApi;
-  final Stream<RealtimeEvent> Function(StoredSession session, ApiClient api) createEvents;
+  final Stream<RealtimeEvent> Function(StoredSession session, ApiClient api)
+  createEvents;
 
   AppPhase phase = AppPhase.restoring;
   StoredSession? session;
@@ -163,10 +167,12 @@ class AppController extends ChangeNotifier {
       if (_disposed || chat != controller) return;
       // Refresh first so a channel created while the app was in the
       // background is present before it is opened.
-      unawaited(controller.resumeEvents().then((_) async {
-        if (_disposed || chat != controller) return;
-        await controller.openChannel(channelId);
-      }));
+      unawaited(
+        controller.resumeEvents().then((_) async {
+          if (_disposed || chat != controller) return;
+          await controller.openChannel(channelId);
+        }),
+      );
     });
     final launchId = await service.takeLaunchChannelId();
     if (launchId != null && !_disposed && chat == controller) {

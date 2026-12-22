@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:noticord_client/src/api/api_client.dart';
@@ -7,6 +8,7 @@ import 'package:noticord_client/src/auth/session_store.dart';
 import 'package:noticord_client/src/chat/chat_controller.dart';
 import 'package:noticord_client/src/models/models.dart';
 import 'package:noticord_client/src/notifications/fcm_service.dart';
+import 'package:noticord_client/src/notifications/notification_settings.dart';
 import 'package:noticord_client/src/realtime/sse.dart';
 import 'package:noticord_client/src/theme.dart';
 import 'package:noticord_client/src/ui/channel_sidebar.dart';
@@ -69,7 +71,22 @@ class _FakeFcmService extends FcmService {
   }
 }
 
-AppController _controller(FcmService? fcm) {
+class _InMemoryNotificationStore implements NotificationSettingsStore {
+  bool? value;
+
+  @override
+  Future<bool?> readEnabled() async => value;
+
+  @override
+  Future<void> writeEnabled(bool enabled) async {
+    value = enabled;
+  }
+}
+
+AppController _controller(
+  FcmService? fcm, {
+  NotificationSettings? notificationSettings,
+}) {
   final store = InMemorySessionStore();
   final browser = FakeBrowser();
   final mock = RecordingMockClient(
@@ -83,6 +100,7 @@ AppController _controller(FcmService? fcm) {
     ),
     notifications: FakeNotifier(),
     fcm: fcm,
+    notificationSettings: notificationSettings,
     browser: browser,
     createApi: (session) => ApiClient(
       baseUrl: session.baseUrl,
@@ -218,6 +236,52 @@ void main() {
     expect(find.text('利用不可'), findsOneWidget);
     expect(find.text('拒否'), findsOneWidget);
     expect(find.text('サーバーに接続できませんでした'), findsNothing);
+  });
+
+  testWidgets('notification toggle flips and persists the setting', (
+    tester,
+  ) async {
+    final store = _InMemoryNotificationStore();
+    final settings = NotificationSettings(store: store);
+    addTearDown(settings.dispose);
+    final fcm = _FakeFcmService()
+      ..configure(isAvailable: true, status: FcmRegistrationStatus.registered);
+    addTearDown(fcm.dispose);
+    final controller = _controller(fcm, notificationSettings: settings);
+    addTearDown(controller.dispose);
+
+    await _pumpSettings(tester, controller);
+
+    final toggle = find.byType(Switch);
+    expect(toggle, findsOneWidget);
+    expect(tester.widget<Switch>(toggle).value, isTrue);
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+
+    expect(settings.enabled, isFalse);
+    expect(store.value, isFalse);
+    expect(tester.widget<Switch>(toggle).value, isFalse);
+  });
+
+  testWidgets('Linux hides the FCM permission row', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final fcm = _FakeFcmService()
+      ..configure(
+        isAvailable: true,
+        status: FcmRegistrationStatus.registered,
+        permission: 'authorized',
+      );
+    addTearDown(fcm.dispose);
+    final controller = _controller(fcm);
+    addTearDown(controller.dispose);
+
+    await _pumpSettings(tester, controller);
+
+    expect(find.text('通知権限'), findsNothing);
+    expect(find.text('許可'), findsNothing);
+    expect(find.text('登録済み'), findsOneWidget);
   });
 
   testWidgets('SettingsPage explains when FCM is not configured', (
