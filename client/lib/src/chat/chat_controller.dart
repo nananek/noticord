@@ -29,6 +29,10 @@ class ChatController extends ChangeNotifier {
   /// Set by the UI layer to present a modal delivered over SSE.
   FutureOr<void> Function(ModalRequest request)? onModal;
 
+  /// Set by the UI layer to dismiss a modal that was answered on another
+  /// client (the server broadcasts `modal_closed` after a submit).
+  void Function(String interactionId)? onModalClosed;
+
 
   List<Channel> channels = const [];
   List<ChannelGroup> groups = const [];
@@ -274,6 +278,10 @@ class ChatController extends ChangeNotifier {
         if (handler != null) {
           unawaited(_notifyModal(handler, request));
         }
+      case RealtimeEventType.modalClosed:
+        final closedId = event.interactionId;
+        if (closedId == null) return;
+        onModalClosed?.call(closedId);
     }
   }
 

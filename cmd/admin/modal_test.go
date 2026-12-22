@@ -122,6 +122,23 @@ func TestModalCallbackPublishesAndSubmitDispatches(t *testing.T) {
 		t.Fatalf("submit component = %v", comp)
 	}
 
+	// 回答が済むと modal_closed が SSE 購読者へ届く（他の端末のモーダルを閉じるため）。
+	select {
+	case ev := <-events:
+		if ev.Type != "modal_closed" {
+			t.Fatalf("event type = %q, want modal_closed", ev.Type)
+		}
+		data, ok := ev.Data.(map[string]any)
+		if !ok {
+			t.Fatalf("event data type %T", ev.Data)
+		}
+		if data["interaction_id"] != iid {
+			t.Fatalf("closed interaction_id = %v, want %v", data["interaction_id"], iid)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("modal_closed event was not published")
+	}
+
 	// 二重送信は 409。
 	rec = doJSON(t, mux, http.MethodPost, "/api/interactions/"+iid+"/submit",
 		map[string]any{"values": map[string]string{"answer": "again"}}, cookie)
