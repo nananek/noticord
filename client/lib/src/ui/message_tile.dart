@@ -34,14 +34,27 @@ class MessageTile extends StatelessWidget {
     final embeds = message.embeds.where((embed) => !embed.isEmpty).toList();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      child: Stack(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(left: 56),
-                child: Row(
+          CircleAvatar(
+            radius: 20,
+            backgroundColor: NoticordColors.accentSoft,
+            child: Text(
+              message.initial,
+              style: const TextStyle(
+                color: NoticordColors.accent,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
                     Flexible(
                       child: Text(
@@ -79,52 +92,24 @@ class MessageTile extends StatelessWidget {
                       ),
                   ],
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(left: 20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (message.content.trim().isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: MessageContent(content: message.content, onOpenUrl: onOpenUrl),
-                      ),
-                    for (final embed in embeds)
-                      Padding(
-                        // The body column starts at 20px while the avatar
-                        // is 40px wide, so an embed card placed here would
-                        // slide under the avatar. Shift embeds right so
-                        // their left edge aligns with the name row (56px).
-                        padding: const EdgeInsets.only(left: 36),
-                        child: EmbedCard(embed: embed, onOpenUrl: onOpenUrl),
-                      ),
-                    if (message.components.isNotEmpty)
-                      ComponentButtons(
-                        messageId: message.id,
-                        rows: message.components,
-                        onInteract: onInteract,
-                        onOpenUrl: onOpenUrl,
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          Positioned(
-            left: 0,
-            top: 0,
-            child: CircleAvatar(
-              radius: 20,
-              backgroundColor: NoticordColors.accentSoft,
-              child: Text(
-                message.initial,
-                style: const TextStyle(
-                  color: NoticordColors.accent,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+                if (message.content.trim().isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: MessageContent(
+                      content: message.content,
+                      onOpenUrl: onOpenUrl,
+                    ),
+                  ),
+                for (final embed in embeds)
+                  EmbedCard(embed: embed, onOpenUrl: onOpenUrl),
+                if (message.components.isNotEmpty)
+                  ComponentButtons(
+                    messageId: message.id,
+                    rows: message.components,
+                    onInteract: onInteract,
+                    onOpenUrl: onOpenUrl,
+                  ),
+              ],
             ),
           ),
         ],
