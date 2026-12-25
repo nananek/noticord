@@ -167,27 +167,30 @@ void main() {
     chat.unread['c3'] = 5;
 
     final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
-    await tester.pumpWidget(MaterialApp(
-      theme: buildNoticordTheme(),
-      home: Scaffold(
-        body: SizedBox(
-          width: 320,
-          height: 700,
-          child: ChannelSidebar(
-            chat: chat,
-            baseUrl: 'https://noticord.example',
-            onLogout: () {},
+    try {
+      await tester.pumpWidget(MaterialApp(
+        theme: buildNoticordTheme(),
+        home: Scaffold(
+          body: SizedBox(
+            width: 320,
+            height: 700,
+            child: ChannelSidebar(
+              chat: chat,
+              baseUrl: 'https://noticord.example',
+              onLogout: () {},
+            ),
           ),
         ),
-      ),
-    ));
+      ));
 
-    expect(find.text('3'), findsOneWidget);
-    expect(find.text('4'), findsOneWidget);
-    expect(find.bySemanticsLabel(RegExp('未読 4 件')), findsOneWidget);
-    // badge=OFF のチャンネルは未読件数を表示しない。
-    expect(find.text('5'), findsNothing);
+      expect(find.text('3'), findsOneWidget);
+      expect(find.text('4'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('未読 4 件')), findsOneWidget);
+      // badge=OFF のチャンネルは未読件数を表示しない。
+      expect(find.text('5'), findsNothing);
+    } finally {
+      semantics.dispose();
+    }
   });
 
 }
