@@ -5,7 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:noticord_client/src/models/models.dart';
 import 'package:noticord_client/src/notifications/notification_service.dart';
 
-class _FakeLinuxNotificationsPlugin extends LinuxFlutterLocalNotificationsPlugin {
+class _FakeLinuxNotificationsPlugin
+    extends LinuxFlutterLocalNotificationsPlugin {
   _FakeLinuxNotificationsPlugin(this.launchDetails);
 
   final NotificationAppLaunchDetails? launchDetails;
@@ -23,8 +24,8 @@ class _FakeLinuxNotificationsPlugin extends LinuxFlutterLocalNotificationsPlugin
   }
 
   @override
-  Future<NotificationAppLaunchDetails?> getNotificationAppLaunchDetails() async =>
-      launchDetails;
+  Future<NotificationAppLaunchDetails?>
+  getNotificationAppLaunchDetails() async => launchDetails;
 
   @override
   Future<void> show({
@@ -64,10 +65,7 @@ void main() {
   });
 
   test('sound setting selects distinct Android notification channels', () {
-    expect(
-      noticordAndroidChannelIdForSound(true),
-      noticordAndroidChannelId,
-    );
+    expect(noticordAndroidChannelIdForSound(true), noticordAndroidChannelId);
     expect(
       noticordAndroidChannelIdForSound(false),
       noticordAndroidSilentChannelId,
@@ -87,43 +85,46 @@ void main() {
     expect(muted.linux?.suppressSound, isTrue);
   });
 
-  test('FlutterLocalNotifier propagates live sound setting to Linux details', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+  test(
+    'FlutterLocalNotifier propagates live sound setting to Linux details',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
-    final fake = _FakeLinuxNotificationsPlugin(
-      const NotificationAppLaunchDetails(false),
-    );
-    FlutterLocalNotificationsPlatform.instance = fake;
-    var sound = true;
-    final notifier = FlutterLocalNotifier(
-      plugin: FlutterLocalNotificationsPlugin(),
-      isEnabled: () => true,
-      isSoundEnabled: () => sound,
-    );
+      final fake = _FakeLinuxNotificationsPlugin(
+        const NotificationAppLaunchDetails(false),
+      );
+      FlutterLocalNotificationsPlatform.instance = fake;
+      var sound = true;
+      final notifier = FlutterLocalNotifier(
+        plugin: FlutterLocalNotificationsPlugin(),
+        isEnabled: () => true,
+        isSoundEnabled: () => sound,
+      );
 
-    await notifier.initialize();
-    await notifier.showMessage(
-      channelId: 'c1',
-      channelName: 'general',
-      message: _message('first'),
-    );
-    sound = false;
-    await notifier.showMessage(
-      channelId: 'c1',
-      channelName: 'general',
-      message: _message('second'),
-    );
+      await notifier.initialize();
+      await notifier.showMessage(
+        channelId: 'c1',
+        channelName: 'general',
+        message: _message('first'),
+      );
+      sound = false;
+      await notifier.showMessage(
+        channelId: 'c1',
+        channelName: 'general',
+        message: _message('second'),
+      );
 
-    expect(fake.initializationSettings?.defaultActionName, 'Open');
-    expect(fake.shown, hasLength(2));
-    final onDetails = fake.shown[0]!;
-    expect((onDetails.sound! as ThemeLinuxSound).name, 'message-new-instant');
-    expect(onDetails.suppressSound, isFalse);
-    final offDetails = fake.shown[1]!;
-    expect(offDetails.sound, isNull);
-    expect(offDetails.suppressSound, isTrue);
-  });
+      expect(fake.initializationSettings?.defaultActionName, 'Open');
+      expect(fake.shown, hasLength(2));
+      final onDetails = fake.shown[0]!;
+      expect((onDetails.sound! as ThemeLinuxSound).name, 'message-new-instant');
+      expect(onDetails.suppressSound, isFalse);
+      final offDetails = fake.shown[1]!;
+      expect(offDetails.sound, isNull);
+      expect(offDetails.suppressSound, isTrue);
+    },
+  );
 
   test('normalizeNotificationBody trims, truncates and fills empty bodies', () {
     expect(normalizeNotificationBody('  hello  '), 'hello');
