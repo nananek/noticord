@@ -219,6 +219,38 @@ curl -X POST "$WEBHOOK_URL?wait=true" \
   -F 'files[0]=@graph.png;type=image/png'
 ```
 
+### Bot のメッセージコンポーネント(ボタンと文字列セレクト)
+
+Discord 互換 Bot API (`/api/v10/channels/{channel_id}/messages`) で投稿するメッセージは、アクション行
+(`type: 1`) にボタン (`type: 2`) と文字列セレクトメニュー (`type: 3`) を含められます。保存した
+components は REST API の応答と Gateway の `MESSAGE_CREATE` / `MESSAGE_UPDATE` にそのまま含まれます。
+
+文字列セレクトメニューは `custom_id` / `placeholder` / `min_values` / `max_values` /
+`options[{label, value, description}]` を受け付けます。検証は Discord の上限に従い、placeholder は
+150 ルーン、options は 1〜25 件、option の label / value は空でなく各 100 ルーン以下、description は
+100 ルーン以下、`min_values` は 0〜25、`max_values` は 1〜25、`min_values <= max_values`(両方の既定は 1)
+です。セレクトメニューはアクション行に単独で配置する必要があります。
+
+Web PWA と Flutter クライアントの両方がボタンと文字列セレクトを描画します。単一選択は選択した時点で
+即送信し、`max_values > 1` の場合は複数選んで送信ボタンでまとめて送信できます。ボタンの既存動作は
+変えません。
+
+PWA と Flutter クライアントは `POST /api/messages/{id}/interact` を使います。
+
+- ボタン: `{"custom_id":"..."}`(`values` は付与しません)
+- 文字列セレクト: `{"custom_id":"...","values":["0","2"]}`。サーバーは対象メッセージに
+  `custom_id` が一致する type 3 があること、values が options の value に含まれること、重複がなく
+  個数が `min_values`〜`max_values` に収まることを検証し、不正な場合は `400` と機械可読な `error` を
+  返します。空選択も拒否します。
+- Bot には文字列セレクトの場合 `INTERACTION_CREATE`(`type: 3`) の
+  `data.component_type: 3` と `data.values: [...]` が届きます。ボタンは従来どおり
+  `data.component_type: 2` で `values` を含みません。interaction 記録には `component_type` と
+  選択した values を永続化します。
+
+option の value は Bot が決める任意の文字列です。たとえば通知カードの Bot が `custom_id` の action を
+`v` にし、0 始まりの位置番号(`"0"`, `"1"`, ...)を value にすると、選択した位置番号を `values` で
+受け取れます。
+
 ### Misskey の Webhook
 
 Misskey のユーザー Webhook(設定 > Webhook)を、中継を挟まず `<発行した WEBHOOK_URL>/misskey` に直接向けられます。

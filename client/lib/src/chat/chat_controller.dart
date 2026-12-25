@@ -345,11 +345,15 @@ class ChatController extends ChangeNotifier {
     }
   }
 
-  /// Sends a component button press. Returns an error message for the UI, or
-  /// null on success.
-  Future<String?> interact(String messageId, String customId) async {
+  /// Sends a component interaction (button or string select). Returns an
+  /// error message for the UI, or null on success.
+  Future<String?> interact(
+    String messageId,
+    String customId, [
+    List<String>? values,
+  ]) async {
     try {
-      await api.interact(messageId, customId);
+      await api.interact(messageId, customId, values);
       return null;
     } on UnauthorizedException {
       _stopped = true;

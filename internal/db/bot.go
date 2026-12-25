@@ -346,8 +346,10 @@ func BotTokenIssuedAt(d *sql.DB) (int64, error) {
 
 // ---- Interactions ----
 
-// Interaction は PWA のボタン押下で作る interaction レコード。
+// Interaction は PWA のコンポーネント操作で作る interaction レコード。
 // TokenHash は callback / followup 用トークンの SHA-256。平文は保存しない。
+// ComponentType は操作したコンポーネント(2=ボタン, 3=文字列セレクト)、
+// Values はセレクトで選んだ値の JSON 配列。
 type Interaction struct {
 	ID                string
 	TokenHash         string
@@ -357,6 +359,8 @@ type Interaction struct {
 	MessageID         int64
 	UserID            string
 	CustomID          string
+	ComponentType     int
+	Values            string
 	Status            string
 	ResponseType      int
 	ResponseData      string
@@ -366,22 +370,33 @@ type Interaction struct {
 	OriginClient      string
 }
 
+func (i *Interaction) normalizeComponent() {
+	if i.ComponentType == 0 {
+		i.ComponentType = 2
+	}
+	if i.Values == "" {
+		i.Values = "[]"
+	}
+}
+
 func CreateInteraction(d *sql.DB, i Interaction) error {
+	i.normalizeComponent()
 	_, err := d.Exec(`INSERT INTO bot_interactions(
-		id,token_hash,application_id,guild_id,channel_id,message_id,user_id,custom_id,
+		id,token_hash,application_id,guild_id,channel_id,message_id,user_id,custom_id,component_type,"values",
 		status,response_type,response_data,original_message_id,created_at,expires_at,origin_client)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		i.ID, i.TokenHash, i.ApplicationID, i.GuildID, i.ChannelID, i.MessageID, i.UserID, i.CustomID,
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		i.ID, i.TokenHash, i.ApplicationID, i.GuildID, i.ChannelID, i.MessageID, i.UserID, i.CustomID, i.ComponentType, i.Values,
 		i.Status, i.ResponseType, i.ResponseData, i.OriginalMessageID, i.CreatedAt, i.ExpiresAt, i.OriginClient)
 	return err
 }
 
-const interactionCols = `id,token_hash,application_id,guild_id,channel_id,message_id,user_id,custom_id,
+const interactionCols = `id,token_hash,application_id,guild_id,channel_id,message_id,user_id,custom_id,component_type,"values",
 	status,response_type,response_data,original_message_id,created_at,expires_at,origin_client`
 
 func scanInteraction(s interface{ Scan(...any) error }) (*Interaction, error) {
 	var i Interaction
 	err := s.Scan(&i.ID, &i.TokenHash, &i.ApplicationID, &i.GuildID, &i.ChannelID, &i.MessageID, &i.UserID, &i.CustomID,
+		&i.ComponentType, &i.Values,
 		&i.Status, &i.ResponseType, &i.ResponseData, &i.OriginalMessageID, &i.CreatedAt, &i.ExpiresAt, &i.OriginClient)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -389,6 +404,7 @@ func scanInteraction(s interface{ Scan(...any) error }) (*Interaction, error) {
 	if err != nil {
 		return nil, err
 	}
+	i.normalizeComponent()
 	return &i, nil
 }
 

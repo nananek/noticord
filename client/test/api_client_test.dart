@@ -126,6 +126,23 @@ void main() {
     expect(jsonDecode(request.body), {'custom_id': 'ack:1'});
   });
 
+  test('interact posts select values with custom_id', () async {
+    final mock = RecordingMockClient((request) async {
+      return jsonResponse({'ok': true});
+    });
+    final api = ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client);
+
+    await api.interact('42', 'v', ['0', '2']);
+
+    final request = mock.requests.single;
+    expect(request.method, 'POST');
+    expect(request.url.path, '/api/messages/42/interact');
+    expect(jsonDecode(request.body), {
+      'custom_id': 'v',
+      'values': ['0', '2'],
+    });
+  });
+
   test('interact maps 503 bot_not_connected to InteractionException', () async {
     final mock = RecordingMockClient((request) async {
       return jsonResponse({'error': 'bot_not_connected'}, status: 503);

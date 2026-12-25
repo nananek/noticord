@@ -195,6 +195,9 @@ void main() {
     expect(await chat.interact('9', 'ack:1'), isNull);
     expect(jsonDecode(mock.requests.last.body), {'custom_id': 'ack:1'});
 
+    expect(await chat.interact('9', 'v', ['0']), isNull);
+    expect(jsonDecode(mock.requests.last.body), {'custom_id': 'v', 'values': ['0']});
+
     status = 503;
     expect(await chat.interact('9', 'ack:1'), 'ボットが接続されていません');
 

@@ -12,6 +12,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -139,6 +140,135 @@ func main() {
 		chromedp.Text("#interactionModalError", &modalErr, chromedp.ByID),
 	)
 	check("モーダルが描画され、送信エラーが表示される", err == nil && modalErr != "", fmt.Sprintf("err=%v text=%q", err, modalErr))
+
+	// 文字列セレクトメニュー (type 3): 描画、単一選択の即時送信、複数選択の送信と
+	// 二重送信防止を、fetch を差し替えて確認する。
+	err = chromedp.Run(ctx,
+		chromedp.Evaluate(`(() => {
+			window.__interactions = [];
+			window.__origFetch = window.fetch;
+			window.fetch = async (url, opts) => {
+				window.__interactions.push({ url: String(url), method: (opts && opts.method) || 'GET', body: opts && opts.body });
+				return new Response(JSON.stringify({ ok: true }), {
+					status: 200,
+					headers: { 'Content-Type': 'application/json' },
+				});
+			};
+			const host = document.createElement('div');
+			host.id = 'selectTestHost';
+			document.body.appendChild(host);
+			const components = [
+				{ type: 1, components: [{ type: 3, custom_id: 'v', placeholder: 'Choose one', min_values: 1, max_values: 1,
+					options: [
+						{ label: 'Zero', value: '0', description: 'first' },
+						{ label: 'One', value: '1' },
+					] }] },
+				{ type: 1, components: [{ type: 3, custom_id: 'multi', placeholder: 'Choose many', min_values: 1, max_values: 2,
+					options: [
+						{ label: 'Alpha', value: 'a', description: 'A desc' },
+						{ label: 'Beta', value: 'b' },
+						{ label: 'Gamma', value: 'c' },
+					] }] },
+			];
+			host.appendChild(renderMessage({
+				id: 424242, username: 'bot', content: 'pick', embeds: '[]',
+				components: JSON.stringify(components), created_at: 1700000000,
+			}));
+			return true;
+		})()`, nil),
+		chromedp.WaitVisible("#selectTestHost select", chromedp.ByQuery),
+	)
+	var beforeState map[string]any
+	err = chromedp.Run(ctx,
+		chromedp.Evaluate(`(() => {
+			const host = document.getElementById('selectTestHost');
+			const single = host.querySelector('select[data-custom-id="v"]');
+			const multi = host.querySelector('select[data-custom-id="multi"]');
+			const multiSubmit = host.querySelector('.component-select-wrap[data-select-wrap="multi"] .component-select-submit');
+			const before = {
+				singleOptions: Array.from(single.options).map((o) => o.textContent),
+				singlePlaceholder: single.options[0].textContent,
+				singleLabel: single.getAttribute('aria-label'),
+				multiOptions: Array.from(multi.options).map((o) => o.textContent),
+				multiPlaceholder: multi.closest('.component-select-wrap').querySelector('.component-select-placeholder').textContent,
+				multiSubmitDisabled: multiSubmit.disabled,
+			};
+			single.value = '0';
+			single.dispatchEvent(new Event('change', { bubbles: true }));
+			return before;
+		})()`, &beforeState),
+		chromedp.Sleep(200*time.Millisecond),
+	)
+	var afterSingle map[string]any
+	err = chromedp.Run(ctx,
+		chromedp.Evaluate(`(() => {
+			const host = document.getElementById('selectTestHost');
+			return {
+				singleCount: window.__interactions.length,
+				singleDisabledAfter: host.querySelector('select[data-custom-id="v"]').disabled,
+			};
+		})()`, &afterSingle),
+	)
+	var multiClick map[string]any
+	err = chromedp.Run(ctx,
+		chromedp.Evaluate(`(() => {
+			const host = document.getElementById('selectTestHost');
+			const multi = host.querySelector('select[data-custom-id="multi"]');
+			const multiSubmit = host.querySelector('.component-select-wrap[data-select-wrap="multi"] .component-select-submit');
+			multi.options[0].selected = true;
+			multi.options[1].selected = true;
+			multi.options[2].selected = true;
+			multi.dispatchEvent(new Event('change', { bubbles: true }));
+			const multipliedDisabled = multiSubmit.disabled;
+			multi.options[2].selected = false;
+			multi.dispatchEvent(new Event('change', { bubbles: true }));
+			const multiReadyDisabled = multiSubmit.disabled;
+			multiSubmit.click();
+			multiSubmit.click();
+			return { multipliedDisabled, multiReadyDisabled };
+		})()`, &multiClick),
+		chromedp.Sleep(200*time.Millisecond),
+	)
+	var finalState map[string]any
+	err = chromedp.Run(ctx,
+		chromedp.Evaluate(`(() => ({
+			interactions: window.__interactions.map((i) => ({ url: i.url, method: i.method, body: JSON.parse(i.body) })),
+			multiDisabledAfter: document.querySelector('.component-select-wrap[data-select-wrap="multi"] .component-select-submit').disabled,
+		}))()`, &finalState),
+	)
+	stateJSON, _ := json.Marshal(map[string]any{
+		"before": beforeState, "afterSingle": afterSingle, "multiClick": multiClick, "final": finalState,
+	})
+	ok := err == nil &&
+		afterSingle["singleCount"] == float64(1) &&
+		afterSingle["singleDisabledAfter"] == true &&
+		finalState["multiDisabledAfter"] == true
+	interactions, _ := finalState["interactions"].([]any)
+	ok = ok && len(interactions) == 2
+	if len(interactions) == 2 {
+		first, _ := interactions[0].(map[string]any)
+		second, _ := interactions[1].(map[string]any)
+		fb, _ := first["body"].(map[string]any)
+		sb, _ := second["body"].(map[string]any)
+		ok = ok && first["url"] == "/api/messages/424242/interact" &&
+			first["method"] == "POST" && fb["custom_id"] == "v" &&
+			fmt.Sprint(fb["values"]) == "[0]" &&
+			second["url"] == "/api/messages/424242/interact" &&
+			sb["custom_id"] == "multi" &&
+			fmt.Sprint(sb["values"]) == "[a b]"
+	}
+	ok = ok && beforeState["singleLabel"] == "Choose one" &&
+		beforeState["singlePlaceholder"] == "Choose one" &&
+		beforeState["multiPlaceholder"] == "Choose many" &&
+		beforeState["multiSubmitDisabled"] == true &&
+		multiClick["multipliedDisabled"] == true &&
+		multiClick["multiReadyDisabled"] == false
+	check("文字列セレクトメニューが描画され、単一/複数選択が送信される", ok, string(stateJSON))
+	_ = chromedp.Run(ctx, chromedp.Evaluate(`(() => {
+		const host = document.getElementById('selectTestHost');
+		if (host) host.remove();
+		if (window.__origFetch) window.fetch = window.__origFetch;
+	})()`, nil))
 
 	mu.Lock()
 	exc := append([]string(nil), exceptions...)

@@ -57,7 +57,7 @@ void main() {
         home: Scaffold(
           body: Timeline(
             chat: chat,
-            onInteract: (_, _) async {},
+            onInteract: (_, _, _) async {},
             onOpenUrl: (_) async {},
           ),
         ),
@@ -107,7 +107,7 @@ void main() {
         home: Scaffold(
           body: MessageTile(
             message: message,
-            onInteract: (_, _) async {},
+            onInteract: (_, _, _) async {},
             onOpenUrl: (_) async {},
           ),
         ),

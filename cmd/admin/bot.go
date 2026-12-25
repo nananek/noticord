@@ -661,12 +661,22 @@ type messageInput struct {
 }
 
 type componentButtonInput struct {
-	Type     int             `json:"type"`
-	Style    int             `json:"style,omitempty"`
-	Label    string          `json:"label,omitempty"`
-	CustomID string          `json:"custom_id,omitempty"`
-	URL      string          `json:"url,omitempty"`
-	Options  json.RawMessage `json:"options,omitempty"`
+	Type        int             `json:"type"`
+	Style       int             `json:"style,omitempty"`
+	Label       string          `json:"label,omitempty"`
+	CustomID    string          `json:"custom_id,omitempty"`
+	URL         string          `json:"url,omitempty"`
+	Placeholder string          `json:"placeholder,omitempty"`
+	MinValues   *int            `json:"min_values,omitempty"`
+	MaxValues   *int            `json:"max_values,omitempty"`
+	Options     json.RawMessage `json:"options,omitempty"`
+}
+
+type selectOptionInput struct {
+	Label       string `json:"label"`
+	Value       string `json:"value"`
+	Description string `json:"description"`
+	Default     bool   `json:"default,omitempty"`
 }
 
 type componentRowInput struct {
@@ -722,6 +732,7 @@ func normalizeComponents(raw json.RawMessage) (string, error) {
 		if len(row.Components) == 0 || len(row.Components) > 5 {
 			return "", errors.New("action row must contain 1 to 5 components")
 		}
+		hasSelect := false
 		for _, c := range row.Components {
 			if utf8.RuneCountInString(c.Label) > 80 {
 				return "", errors.New("component label must be 80 characters or fewer")
@@ -741,18 +752,54 @@ func normalizeComponents(raw json.RawMessage) (string, error) {
 					}
 				}
 			case 3:
+				hasSelect = true
 				if c.CustomID == "" || len(c.CustomID) > 100 {
 					return "", errors.New("select menu custom_id is required and must be 100 bytes or fewer")
 				}
-				if len(bytes.TrimSpace(c.Options)) > 0 {
-					var opts []json.RawMessage
-					if err := json.Unmarshal(c.Options, &opts); err != nil || len(opts) > 25 {
-						return "", errors.New("select options must be an array of 25 or fewer items")
+				if utf8.RuneCountInString(c.Placeholder) > 150 {
+					return "", errors.New("select placeholder must be 150 characters or fewer")
+				}
+				minValues := 1
+				if c.MinValues != nil {
+					minValues = *c.MinValues
+				}
+				maxValues := 1
+				if c.MaxValues != nil {
+					maxValues = *c.MaxValues
+				}
+				if minValues < 0 || minValues > 25 {
+					return "", errors.New("select min_values must be between 0 and 25")
+				}
+				if maxValues < 1 || maxValues > 25 {
+					return "", errors.New("select max_values must be between 1 and 25")
+				}
+				if minValues > maxValues {
+					return "", errors.New("select min_values must not exceed max_values")
+				}
+				var opts []selectOptionInput
+				if err := json.Unmarshal(c.Options, &opts); err != nil {
+					return "", errors.New("select options must be an array")
+				}
+				if len(opts) == 0 || len(opts) > 25 {
+					return "", errors.New("select options must contain 1 to 25 items")
+				}
+				for _, opt := range opts {
+					if strings.TrimSpace(opt.Label) == "" || utf8.RuneCountInString(opt.Label) > 100 {
+						return "", errors.New("select option label is required and must be 100 characters or fewer")
+					}
+					if opt.Value == "" || utf8.RuneCountInString(opt.Value) > 100 {
+						return "", errors.New("select option value is required and must be 100 characters or fewer")
+					}
+					if utf8.RuneCountInString(opt.Description) > 100 {
+						return "", errors.New("select option description must be 100 characters or fewer")
 					}
 				}
 			default:
 				return "", errors.New("unsupported component type")
 			}
+		}
+		if hasSelect && len(row.Components) != 1 {
+			return "", errors.New("select menu must be the only component in its action row")
 		}
 	}
 	b, err := json.Marshal(rows)
@@ -811,22 +858,92 @@ func applyMessageInput(in messageInput, content, embeds, components string) (str
 	return content, embeds, components, nil
 }
 
-func messageHasCustomID(raw, customID string) bool {
+type messageComponentInfo struct {
+	Type      int
+	CustomID  string
+	MinValues int
+	MaxValues int
+	Options   []selectOptionInput
+}
+
+func findMessageComponent(raw, customID string) *messageComponentInfo {
 	if customID == "" {
-		return false
+		return nil
 	}
-	var rows []componentRowInput
+	var rows []struct {
+		Type       int `json:"type"`
+		Components []struct {
+			Type      int             `json:"type"`
+			CustomID  string          `json:"custom_id"`
+			MinValues *int            `json:"min_values"`
+			MaxValues *int            `json:"max_values"`
+			Options   json.RawMessage `json:"options"`
+		} `json:"components"`
+	}
 	if err := json.Unmarshal([]byte(raw), &rows); err != nil {
-		return false
+		return nil
 	}
 	for _, row := range rows {
+		if row.Type != 1 {
+			continue
+		}
 		for _, c := range row.Components {
-			if (c.Type == 2 || c.Type == 3) && c.CustomID == customID {
-				return true
+			if (c.Type != 2 && c.Type != 3) || c.CustomID != customID {
+				continue
 			}
+			info := &messageComponentInfo{Type: c.Type, CustomID: c.CustomID, MinValues: 1, MaxValues: 1}
+			if c.MinValues != nil {
+				info.MinValues = *c.MinValues
+			}
+			if c.MaxValues != nil {
+				info.MaxValues = *c.MaxValues
+			}
+			if len(c.Options) > 0 {
+				_ = json.Unmarshal(c.Options, &info.Options)
+			}
+			return info
 		}
 	}
-	return false
+	return nil
+}
+
+func messageHasCustomID(raw, customID string) bool {
+	return findMessageComponent(raw, customID) != nil
+}
+
+// validateSelectValues は文字列セレクトの選択値を検証し、違反時は
+// クライアントへ返す機械可読なエラーコードを返す。
+func validateSelectValues(comp *messageComponentInfo, values []string) string {
+	if len(values) == 0 {
+		return "values_required"
+	}
+	minValues := comp.MinValues
+	if minValues < 1 {
+		// 空選択は常に拒否する。min_values=0 でも 1 件以上を求める。
+		minValues = 1
+	}
+	maxValues := comp.MaxValues
+	if maxValues < 1 {
+		maxValues = 1
+	}
+	if len(values) < minValues {
+		return "too_few_values"
+	}
+	if len(values) > maxValues {
+		return "too_many_values"
+	}
+	allowed := make(map[string]bool, len(comp.Options))
+	for _, opt := range comp.Options {
+		allowed[opt.Value] = true
+	}
+	seen := make(map[string]bool, len(values))
+	for _, v := range values {
+		if !allowed[v] || seen[v] {
+			return "invalid_values"
+		}
+		seen[v] = true
+	}
+	return ""
 }
 
 // ---- メッセージ共通処理 ----
@@ -1450,7 +1567,8 @@ func (s *server) interactMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		CustomID string `json:"custom_id"`
+		CustomID string   `json:"custom_id"`
+		Values   []string `json:"values"`
 	}
 	if err := decodeJSON(w, r, &body, maxSmallBody); err != nil {
 		return
@@ -1472,9 +1590,20 @@ func (s *server) interactMessage(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "message not found"})
 		return
 	}
-	if !messageHasCustomID(m.Components, body.CustomID) {
+	comp := findMessageComponent(m.Components, body.CustomID)
+	if comp == nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unknown_component"})
 		return
+	}
+	componentType := comp.Type
+	valuesJSON := "[]"
+	if componentType == 3 {
+		if code := validateSelectValues(comp, body.Values); code != "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": code})
+			return
+		}
+		b, _ := json.Marshal(body.Values)
+		valuesJSON = string(b)
 	}
 	hub := s.botHub()
 	if hub == nil || !hub.Connected() {
@@ -1508,6 +1637,8 @@ func (s *server) interactMessage(w http.ResponseWriter, r *http.Request) {
 		MessageID:     m.ID,
 		UserID:        ids.OwnerID,
 		CustomID:      body.CustomID,
+		ComponentType: componentType,
+		Values:        valuesJSON,
 		OriginClient:  clientKeyFromRequest(r),
 		Status:        "pending",
 		ResponseData:  "{}",
@@ -1589,6 +1720,8 @@ func (s *server) submitModal(w http.ResponseWriter, r *http.Request) {
 		MessageID:     i.MessageID,
 		UserID:        i.UserID,
 		CustomID:      modalCustomID,
+		ComponentType: i.ComponentType,
+		Values:        "[]",
 		OriginClient:  i.OriginClient,
 		Status:        "pending",
 		ResponseData:  "{}",

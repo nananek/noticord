@@ -230,6 +230,35 @@ curl -X POST "$WEBHOOK_URL?wait=true" \
   -F 'files[0]=@graph.png;type=image/png'
 ```
 
+### Bot message components (buttons and string select)
+
+Messages posted through the Discord-compatible Bot API (`/api/v10/channels/{channel_id}/messages`) accept
+action rows (`type: 1`) containing buttons (`type: 2`) and string select menus (`type: 3`). Stored components
+are returned by the REST API and included in gateway `MESSAGE_CREATE` / `MESSAGE_UPDATE` events.
+
+A string select menu accepts `custom_id`, `placeholder`, `min_values`, `max_values`, and
+`options[{label, value, description}]`. Validation follows Discord limits: placeholder up to 150 characters
+(runes), 1–25 options, non-empty option label/value up to 100 runes each, description up to 100 runes,
+`min_values` 0–25, `max_values` 1–25, and `min_values <= max_values` (both default to 1). A select menu must
+be the only component in its action row.
+
+The Web PWA and the Flutter client render both component types. A single-select menu submits as soon as an
+option is chosen; a menu with `max_values > 1` lets the user choose multiple options and submit them together.
+Button behavior is unchanged.
+
+Interaction requests from the PWA and Flutter clients use `POST /api/messages/{id}/interact`:
+
+- Button: `{"custom_id":"..."}` (no `values` field).
+- String select: `{"custom_id":"...","values":["0","2"]}`. The server rejects unknown components, empty
+  selections, values not present in the component's options, duplicates, and counts outside
+  `min_values`–`max_values` with `400` and a machine-readable `error`.
+- The Bot receives `INTERACTION_CREATE` (`type: 3`) with `data.component_type: 3` and `data.values: [...]`
+  for selects. Buttons keep `data.component_type: 2` and omit `values`. Interaction records persist
+  `component_type` and the selected values in `bot_interactions`.
+
+Option values are opaque strings chosen by the Bot. For example, a Bot may use action `v` in `custom_id` and
+0-based option positions (`"0"`, `"1"`, ...) as values and receive the selected positions through `values`.
+
 ### Misskey webhook
 
 Point a Misskey user webhook (Settings > Webhook) straight at `<WEBHOOK_URL>/misskey` — no relay needed. The

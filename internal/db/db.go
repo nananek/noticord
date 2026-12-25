@@ -192,6 +192,8 @@ CREATE TABLE IF NOT EXISTS bot_interactions (
   message_id          INTEGER NOT NULL,
   user_id             TEXT NOT NULL DEFAULT '',
   custom_id           TEXT NOT NULL DEFAULT '',
+  component_type      INTEGER NOT NULL DEFAULT 2,
+  "values"            TEXT NOT NULL DEFAULT '[]',
   status              TEXT NOT NULL DEFAULT 'pending',
   response_type       INTEGER NOT NULL DEFAULT 0,
   response_data       TEXT NOT NULL DEFAULT '',
@@ -279,6 +281,9 @@ func migrate(d *sql.DB) error {
 		{"channels", "badge", "ALTER TABLE channels ADD COLUMN badge INTEGER NOT NULL DEFAULT 1"},
 		// モーダルの配信先（操作したクライアント）の記録。
 		{"bot_interactions", "origin_client", "ALTER TABLE bot_interactions ADD COLUMN origin_client TEXT NOT NULL DEFAULT ''"},
+		// コンポーネントの種別(ボタン=2 / 文字列セレクト=3)と選択値。
+		{"bot_interactions", "component_type", "ALTER TABLE bot_interactions ADD COLUMN component_type INTEGER NOT NULL DEFAULT 2"},
+		{"bot_interactions", "values", "ALTER TABLE bot_interactions ADD COLUMN \"values\" TEXT NOT NULL DEFAULT '[]'"},
 		// data-only FCM 通知に対応した端末か(既存端末は従来表示のまま)。
 		{"fcm_tokens", "data_only", "ALTER TABLE fcm_tokens ADD COLUMN data_only INTEGER NOT NULL DEFAULT 0"},
 	} {

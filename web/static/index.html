@@ -614,6 +614,20 @@
     .component-btn.link { background: transparent; color: var(--accent); border-color: var(--accent); text-decoration: none; }
     .component-btn:disabled { opacity: .55; cursor: not-allowed; }
     .component-btn.primary:hover:not(:disabled), .component-btn.success:hover:not(:disabled), .component-btn.danger:hover:not(:disabled) { filter: brightness(1.08); }
+    .component-select-wrap { display: flex; flex-direction: column; gap: 6px; flex: 1 1 260px; max-width: 480px; min-width: 0; }
+    .component-select-placeholder { font-size: 14px; color: var(--muted); }
+    .component-select {
+      min-height: 36px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      color: var(--fg);
+      font-size: 14px;
+      max-width: 100%;
+    }
+    .component-select[multiple] { min-height: 96px; }
+    .component-select:disabled { opacity: .55; cursor: not-allowed; }
 
     /* 通知設定ボトムシート */
     .sheet-bg { align-items: flex-end; }

@@ -189,14 +189,21 @@ class ApiClient {
     return _parseList(data, Message.fromJson);
   }
 
-  /// Sends a component button press. The PWA posts `{custom_id}` to the same
-  /// endpoint with the numeric message id from the admin API.
-  Future<void> interact(String messageId, String customId) async {
+  /// Sends a component interaction (button press or string select). The PWA
+  /// posts `{custom_id, values}` to the same endpoint with the numeric message
+  /// id from the admin API. Buttons omit `values`.
+  Future<void> interact(
+    String messageId,
+    String customId, [
+    List<String>? values,
+  ]) async {
     try {
+      final body = <String, dynamic>{'custom_id': customId};
+      if (values != null && values.isNotEmpty) body['values'] = values;
       await _requestJson(
         'POST',
         '/api/messages/${Uri.encodeComponent(messageId)}/interact',
-        body: {'custom_id': customId},
+        body: body,
       );
     } on ApiException catch (error) {
       if (error.statusCode == 503) {
