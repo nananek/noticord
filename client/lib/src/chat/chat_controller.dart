@@ -93,7 +93,11 @@ class ChatController extends ChangeNotifier {
       }
     }
     final current = selected;
-    if (current != null) await _loadMessages(current);
+    if (current != null) {
+      unawaited(_cancelNotifications(current.id));
+      unawaited(_markChannelRead(current.id));
+      await _loadMessages(current);
+    }
     _started = true;
     _suspended = false;
     _subscribeEvents();
@@ -125,7 +129,11 @@ class ChatController extends ChangeNotifier {
     await refreshChannels();
     if (_disposed || _stopped || _suspended) return;
     final current = selected;
-    if (current != null) await _loadMessages(current);
+    if (current != null) {
+      unawaited(_cancelNotifications(current.id));
+      unawaited(_markChannelRead(current.id));
+      await _loadMessages(current);
+    }
     if (_disposed || _stopped || _suspended) return;
     _subscribeEvents();
   }
@@ -135,6 +143,10 @@ class ChatController extends ChangeNotifier {
     if (notifier == null || _tapSub != null) return;
     _tapSub = notifier.channelTaps.listen((channelId) {
       if (_disposed || _stopped) return;
+      if (channelId == 'noticord-test') {
+        unawaited(resumeEvents());
+        return;
+      }
       final target = _channelById(channelId);
       if (target != null) unawaited(selectChannel(target));
     });
@@ -184,6 +196,7 @@ class ChatController extends ChangeNotifier {
 
   Future<void> selectChannel(Channel channel) async {
     unawaited(_cancelNotifications(channel.id));
+    unawaited(_markChannelRead(channel.id));
     if (selected?.id == channel.id) {
       unread[channel.id] = 0;
       _notify();
@@ -244,10 +257,16 @@ class ChatController extends ChangeNotifier {
           if (!messages.any((m) => m.id == message.id)) {
             messages = [...messages, message];
           }
-        } else if (channel != null) {
-          unread[event.channelId] = (unread[event.channelId] ?? 0) + 1;
+          // 開いているチャンネルに届いたメッセージは既読として扱い、
+          // 表示中の通知も閉じる(サーバー側の通知管理にも伝える)。
+          unawaited(_cancelNotifications(event.channelId));
+          unawaited(_markChannelRead(event.channelId));
+        } else {
+          if (channel != null) {
+            unread[event.channelId] = (unread[event.channelId] ?? 0) + 1;
+          }
+          unawaited(_showNotification(channel?.name ?? event.channelId, message));
         }
-        unawaited(_showNotification(channel?.name ?? event.channelId, message));
         _notify();
       case RealtimeEventType.update:
         final message = event.message;
@@ -315,6 +334,14 @@ class ChatController extends ChangeNotifier {
       await notifier.cancelForChannel(channelId);
     } catch (_) {
       // Notifications are best-effort.
+    }
+  }
+
+  Future<void> _markChannelRead(String channelId) async {
+    try {
+      await api.markChannelRead(channelId);
+    } catch (_) {
+      // Read/dismissal is best-effort; opening the channel still works.
     }
   }
 

@@ -108,7 +108,9 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(chat.messages.map((m) => m.id).toList(), ['1', '4']);
     expect(chat.messages.last.content, 'live message');
-    expect(notifier.shown.last.channelName, 'general');
+    // 開いているチャンネル宛ては通知を出さず、既読にして通知を閉じる。
+    expect(notifier.shown, hasLength(1));
+    expect(notifier.cancelledChannels, contains('c1'));
 
     events.add(
       RealtimeEvent(
@@ -120,7 +122,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(chat.messages.last.content, 'edited message');
     expect(chat.messages.last.editedAt, 1700000100);
-    expect(notifier.shown, hasLength(2));
+    expect(notifier.shown, hasLength(1));
 
     events.add(
       const RealtimeEvent(type: RealtimeEventType.delete, channelId: 'c1', deletedId: '4'),
@@ -300,4 +302,46 @@ void main() {
     expect(chat.selected?.id, 'c2');
     expect(chat.messages.map((m) => m.id).toList(), ['9']);
   });
+
+  test('selecting a channel marks it read on the server', () async {
+    final mock = RecordingMockClient((request) async {
+      switch (request.url.path) {
+        case '/api/channels':
+          return jsonResponse([
+            channelJson(id: 'c1', name: 'general'),
+            channelJson(id: 'c2', name: 'alerts'),
+          ]);
+        case '/api/groups':
+          return jsonResponse([]);
+        case '/api/channels/c1/messages':
+          return jsonResponse([messageJson(id: 1, content: 'first')]);
+        case '/api/channels/c2/messages':
+          return jsonResponse([messageJson(id: 2, channelId: 'c2', content: 'ops')]);
+        case '/api/channels/c1/read':
+        case '/api/channels/c2/read':
+          return jsonResponse(null, status: 204);
+        default:
+          return jsonResponse({'error': 'not found'}, status: 404);
+      }
+    });
+    final chat = ChatController(
+      api: ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client),
+    );
+    addTearDown(chat.dispose);
+
+    await chat.start();
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      mock.requests.where((r) => r.url.path == '/api/channels/c1/read' && r.method == 'POST'),
+      hasLength(1),
+    );
+
+    await chat.selectChannel(chat.channels[1]);
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      mock.requests.where((r) => r.url.path == '/api/channels/c2/read' && r.method == 'POST'),
+      hasLength(1),
+    );
+  });
+
 }

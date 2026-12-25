@@ -102,7 +102,7 @@ func registerFCMToken(t *testing.T, d *sql.DB, deviceID, token string) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.UpsertFCMToken(d, deviceID, token, now); err != nil {
+	if err := db.UpsertFCMTokenWithCapability(d, deviceID, token, true, now); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -141,11 +141,17 @@ func TestBotMessageCreateSendsFCM(t *testing.T) {
 	if got.Token != "fcm-token-1" {
 		t.Fatalf("token = %q", got.Token)
 	}
-	// Webhook 受信と同じタイトル・本文・URL・タグになる。
-	if got.Notification["title"] != "#alerts · noticord" || got.Notification["body"] != "needs approval" {
-		t.Fatalf("notification = %#v", got.Notification)
+	// Webhook 受信と同じ data-only のタイトル・本文・URL・タグになる。
+	if got.Notification != nil {
+		t.Fatalf("expected data-only fcm message, got notification = %#v", got.Notification)
 	}
-	if got.Data["url"] != "/?c="+ch.ID || got.Data["tag"] != "noticord-"+ch.ID {
+	if got.Data["title"] != "#alerts · noticord" || got.Data["body"] != "needs approval" {
+		t.Fatalf("data = %#v", got.Data)
+	}
+	if got.Data["type"] != "message" ||
+		got.Data["url"] != "/?c="+ch.ID ||
+		got.Data["tag"] != "noticord-"+ch.ID ||
+		got.Data["channel_id"] != ch.ID {
 		t.Fatalf("data = %#v", got.Data)
 	}
 
@@ -160,7 +166,7 @@ func TestBotMessageCreateSendsFCM(t *testing.T) {
 	if len(sends) != 2 {
 		t.Fatalf("fcm sends = %d, want 2", len(sends))
 	}
-	if body := sends[1].Message.Notification["body"]; body != "Request\nplease approve" {
+	if body := sends[1].Message.Data["body"]; body != "Request\nplease approve" {
 		t.Fatalf("embed body = %q", body)
 	}
 
@@ -226,7 +232,7 @@ func TestBotMessageFCMWithoutVAPID(t *testing.T) {
 		t.Fatalf("POST message: %d %s", resp.StatusCode, body)
 	}
 	sends := cap.all()
-	if len(sends) != 1 || sends[0].Message.Notification["body"] != "still notified" {
+	if len(sends) != 1 || sends[0].Message.Notification != nil || sends[0].Message.Data["body"] != "still notified" {
 		t.Fatalf("fcm sends without VAPID = %#v", sends)
 	}
 	if sends[0].Message.Data["url"] != "/?c="+ch.ID {

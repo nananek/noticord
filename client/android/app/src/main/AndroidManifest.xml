@@ -41,9 +41,9 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
-        <!-- FCM notifications shown by the system while the app is in
-             the background use the same channel and icon as the local
-             notifications presented in the foreground. -->
+        <!-- Fallback channel/icon for any FCM notification payload (for
+             example older servers/test pushes). Data-only messages are shown
+             locally through the same channel ids in Dart. -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="noticord_messages" />

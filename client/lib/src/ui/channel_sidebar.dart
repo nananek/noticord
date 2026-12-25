@@ -148,22 +148,26 @@ class ChannelSidebar extends StatelessWidget {
   }
 
   Widget _badge(int count) {
-    return Container(
-      margin: const EdgeInsets.only(left: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
-      constraints: const BoxConstraints(minWidth: 24),
-      decoration: BoxDecoration(
-        color: NoticordColors.accent,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        count > 99 ? '99+' : '$count',
-        textAlign: TextAlign.center,
-        style: const TextStyle(
-          color: Colors.white,
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
-          height: 1.3,
+    return Semantics(
+      label: '未読 $count 件',
+      excludeSemantics: true,
+      child: Container(
+        margin: const EdgeInsets.only(left: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+        constraints: const BoxConstraints(minWidth: 24),
+        decoration: BoxDecoration(
+          color: NoticordColors.accent,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Text(
+          count > 99 ? '99+' : '$count',
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            height: 1.3,
+          ),
         ),
       ),
     );

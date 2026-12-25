@@ -90,7 +90,7 @@ func registerIngestFCMToken(t *testing.T, d *sql.DB, deviceID, token string) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.UpsertFCMToken(d, deviceID, token, now); err != nil {
+	if err := db.UpsertFCMTokenWithCapability(d, deviceID, token, true, now); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -122,11 +122,21 @@ func TestWebhookFCMDeliveredWithoutVAPID(t *testing.T) {
 	if got.Token != "fcm-token-1" {
 		t.Fatalf("token = %q", got.Token)
 	}
-	if got.Notification["title"] != "#alerts · grafana" || got.Notification["body"] != "hello fcm" {
-		t.Fatalf("notification = %#v", got.Notification)
+	if got.Notification != nil {
+		t.Fatalf("expected data-only fcm message, got notification = %#v", got.Notification)
 	}
-	if got.Data["url"] != "/?c="+tok.ChannelID || got.Data["tag"] != "noticord-"+tok.ChannelID {
+	if got.Data["title"] != "#alerts · grafana" || got.Data["body"] != "hello fcm" {
+		t.Fatalf("data title/body = %#v", got.Data)
+	}
+	if got.Data["type"] != "message" ||
+		got.Data["url"] != "/?c="+tok.ChannelID ||
+		got.Data["tag"] != "noticord-"+tok.ChannelID ||
+		got.Data["channel_id"] != tok.ChannelID {
 		t.Fatalf("data = %#v", got.Data)
+	}
+	active, err := db.ListActiveNotificationTokens(d, tok.ChannelID)
+	if err != nil || len(active) != 1 || active[0].DeviceTokenID != "device-1" || active[0].Token != "fcm-token-1" {
+		t.Fatalf("active notifications = %#v err=%v", active, err)
 	}
 }
 
@@ -154,5 +164,44 @@ func TestWebhookMutedChannelSkipsFCM(t *testing.T) {
 	}
 	if sends := cap.all(); len(sends) != 0 {
 		t.Fatalf("muted channel sent fcm: %#v", sends)
+	}
+}
+
+func TestWebhookReadAfterPublishDismissesNotification(t *testing.T) {
+	_, tok, d := setupWithDB(t)
+	registerIngestFCMToken(t, d, "device-1", "fcm-token-1")
+	sender, cap := newIngestFCMSender(t)
+	h := &Handler{DB: d, FCM: sender}
+	// SSE 配信直後(通知送信前)に画面が既読にした状況を再現する。
+	h.OnEvent = func(kind string, m db.Message) {
+		if kind == "message" {
+			if _, err := db.BumpChannelReadGeneration(d, m.ChannelID, time.Now()); err != nil {
+				t.Errorf("bump generation: %v", err)
+			}
+		}
+	}
+	mux := http.NewServeMux()
+	h.Routes(mux)
+	req := httptest.NewRequest(http.MethodPost, "/api/webhooks/"+tok.ID+"/"+tok.Token, strings.NewReader(`{"content":"read during send"}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("webhook: got %d body=%s", rec.Code, rec.Body.String())
+	}
+	sends := cap.all()
+	if len(sends) != 2 {
+		t.Fatalf("fcm sends = %d, want message + dismiss: %#v", len(sends), sends)
+	}
+	if sends[0].Message.Data["type"] != "message" {
+		t.Fatalf("first send data = %#v", sends[0].Message.Data)
+	}
+	if sends[1].Message.Notification != nil || sends[1].Message.Data["type"] != "dismiss" ||
+		sends[1].Message.Data["channel_id"] != tok.ChannelID {
+		t.Fatalf("dismiss send = %#v", sends[1])
+	}
+	active, err := db.ListActiveNotificationTokens(d, tok.ChannelID)
+	if err != nil || len(active) != 0 {
+		t.Fatalf("active notifications = %+v err=%v", active, err)
 	}
 }

@@ -15,6 +15,7 @@ import 'src/realtime/realtime_client.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  registerNoticordFcmBackgroundHandler();
   final httpClient = http.Client();
   final store = SecureSessionStore(const FlutterSecureStorage());
   final browser = UrlLauncherBrowser();
@@ -27,6 +28,7 @@ Future<void> main() async {
   await notificationSettings.load();
   final notifier = FlutterLocalNotifier(
     isEnabled: () => notificationSettings.enabled,
+    isSoundEnabled: () => notificationSettings.sound,
   );
   final controller = AppController(
     auth: auth,

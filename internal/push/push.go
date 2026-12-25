@@ -74,10 +74,16 @@ func EndpointHost(endpoint string) string {
 
 // Notification は Service Worker へ渡す JSON ペイロード。
 type Notification struct {
-	Title string `json:"title"`
-	Body  string `json:"body"`
-	URL   string `json:"url,omitempty"`
-	Tag   string `json:"tag,omitempty"`
+	Title     string `json:"title"`
+	Body      string `json:"body"`
+	URL       string `json:"url,omitempty"`
+	Tag       string `json:"tag,omitempty"`
+	ChannelID string `json:"-"`
+
+	// ReadGeneration は通知作成時に取得したチャンネルの既読世代。
+	// SSE 配信より前に取得し、送信中の既読を検出するために使う。
+	ReadGeneration    int64 `json:"-"`
+	ReadGenerationSet bool  `json:"-"`
 }
 
 type Sender struct {

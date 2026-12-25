@@ -134,6 +134,61 @@ func TestSendUsesOAuthAndFCMv1(t *testing.T) {
 	}
 }
 
+func TestSendDataOnlyOmitsNotification(t *testing.T) {
+	creds, err := LoadCredentials(writeCredentials(t, "test-project"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"access_token":"ya29.test","expires_in":3600}`))
+	}))
+	defer tokenSrv.Close()
+	var mu sync.Mutex
+	var got string
+	sendSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		got = string(body)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"name":"projects/test-project/messages/1"}`))
+	}))
+	defer sendSrv.Close()
+
+	s := New(creds, Options{TokenURL: tokenSrv.URL, SendBase: sendSrv.URL, Client: http.DefaultClient})
+	results := s.Send(context.Background(), []string{"fcm-token-1"}, Message{
+		Title:    "Title",
+		Body:     "Body",
+		Data:     map[string]string{"type": "message", "channel_id": "c1"},
+		DataOnly: true,
+	})
+	if len(results) != 1 || results[0].Err != nil || results[0].Status != http.StatusOK {
+		t.Fatalf("unexpected results: %+v", results)
+	}
+	var payload struct {
+		Message struct {
+			Notification map[string]string `json:"notification"`
+			Data         map[string]string `json:"data"`
+		} `json:"message"`
+	}
+	mu.Lock()
+	raw := got
+	mu.Unlock()
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Message.Notification != nil {
+		t.Fatalf("data-only message has notification: %s", raw)
+	}
+	for key, want := range map[string]string{
+		"title": "Title", "body": "Body", "type": "message", "channel_id": "c1",
+	} {
+		if payload.Message.Data[key] != want {
+			t.Errorf("data[%s] = %q, want %q (%s)", key, payload.Message.Data[key], want, raw)
+		}
+	}
+}
+
 func TestSendMarksUnregistered(t *testing.T) {
 	creds, err := LoadCredentials(writeCredentials(t, "test-project"))
 	if err != nil {

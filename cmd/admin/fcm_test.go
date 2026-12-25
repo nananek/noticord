@@ -48,11 +48,11 @@ func TestFCMRegisterAndUnregister(t *testing.T) {
 	}
 	token, deviceID := exchangeAppAuthCode(t, mux, code, "Pixel")
 
-	if rec := doBearerJSON(t, mux, http.MethodPost, "/api/push/fcm/register", token, map[string]any{"token": "fcm-token-1"}); rec.Code != http.StatusNoContent {
+	if rec := doBearerJSON(t, mux, http.MethodPost, "/api/push/fcm/register", token, map[string]any{"token": "fcm-token-1", "data_only": true}); rec.Code != http.StatusNoContent {
 		t.Fatalf("register: status = %d body=%s", rec.Code, rec.Body.String())
 	}
 	regs, err := db.ListFCMTokens(d)
-	if err != nil || len(regs) != 1 || regs[0].DeviceTokenID != deviceID || regs[0].Token != "fcm-token-1" {
+	if err != nil || len(regs) != 1 || regs[0].DeviceTokenID != deviceID || regs[0].Token != "fcm-token-1" || !regs[0].DataOnly {
 		t.Fatalf("registered: %+v err=%v", regs, err)
 	}
 

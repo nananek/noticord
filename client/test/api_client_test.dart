@@ -151,6 +151,18 @@ void main() {
     await expectLater(api.fetchChannels(), throwsA(isA<UnauthorizedException>()));
   });
 
+  test('markChannelRead posts to the channel read endpoint', () async {
+    final mock = RecordingMockClient((request) async => jsonResponse(null, status: 204));
+    final api = ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client);
+
+    await api.markChannelRead('c/1');
+
+    final request = mock.requests.single;
+    expect(request.method, 'POST');
+    expect(request.url.path, '/api/channels/c%2F1/read');
+    expect(request.headers['Authorization'], 'Bearer t');
+  });
+
   test('setGroupCollapsed patches the group endpoint', () async {
     final mock = RecordingMockClient((request) async => jsonResponse({'ok': true}));
     final api = ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client);

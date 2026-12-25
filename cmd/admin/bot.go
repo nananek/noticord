@@ -864,19 +864,31 @@ func (s *server) createBotMessage(bot *db.Bot, channelID, content, embeds, compo
 		return nil, err
 	}
 	m.ID = mid
+	readGen, readGenSet := int64(0), false
+	if s.fcm != nil {
+		if ch, err := db.GetChannel(s.db, channelID); err == nil && ch != nil && ch.Notify {
+			if g, err := db.GetChannelReadGeneration(s.db, channelID); err == nil {
+				readGen, readGenSet = g, true
+			} else {
+				log.Printf("get channel read generation: %v", err)
+			}
+		} else if err != nil {
+			log.Printf("get channel for notification: %v", err)
+		}
+	}
 	if s.broker != nil {
 		s.broker.Publish(broker.Event{Type: "message", ChannelID: channelID, Data: m})
 	}
 	if h := s.botHub(); h != nil {
 		h.DispatchMessageCreate(&m)
 	}
-	s.notifyBotMessage(&m)
+	s.notifyBotMessage(&m, readGen, readGenSet)
 	return &m, nil
 }
 
 // notifyBotMessage は Bot 投稿を Webhook 受信と同じ通知(Web Push / FCM)で配信する。
 // チャンネルが notify=OFF(ミュート)なら送らない。
-func (s *server) notifyBotMessage(m *db.Message) {
+func (s *server) notifyBotMessage(m *db.Message, readGen int64, readGenSet bool) {
 	chName := ""
 	chNotify := true
 	if ch, _ := db.GetChannel(s.db, m.ChannelID); ch != nil {
@@ -899,10 +911,13 @@ func (s *server) notifyBotMessage(m *db.Message) {
 		title = "#" + chName + " · " + username
 	}
 	notify.Sender{DB: s.db, FCM: s.fcm, Debug: s.cfg.Debug}.Send(push.Notification{
-		Title: title,
-		Body:  body,
-		URL:   "/?c=" + m.ChannelID,
-		Tag:   "noticord-" + m.ChannelID,
+		Title:             title,
+		Body:              body,
+		URL:               "/?c=" + m.ChannelID,
+		Tag:               "noticord-" + m.ChannelID,
+		ChannelID:         m.ChannelID,
+		ReadGeneration:    readGen,
+		ReadGenerationSet: readGenSet,
 	})
 }
 

@@ -46,7 +46,8 @@ func (s *server) registerFCMToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Token string `json:"token"`
+		Token    string `json:"token"`
+		DataOnly bool   `json:"data_only"`
 	}
 	if err := decodeJSON(w, r, &body, maxSmallBody); err != nil {
 		return
@@ -56,7 +57,7 @@ func (s *server) registerFCMToken(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_token"})
 		return
 	}
-	if err := db.UpsertFCMToken(s.db, device.ID, token, s.now()); err != nil {
+	if err := db.UpsertFCMTokenWithCapability(s.db, device.ID, token, body.DataOnly, s.now()); err != nil {
 		log.Printf("register fcm token: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "server_error"})
 		return

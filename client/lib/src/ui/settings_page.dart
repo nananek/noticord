@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
 import '../notifications/fcm_service.dart';
-import '../notifications/notification_settings.dart';
 import '../theme.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -73,7 +72,21 @@ class SettingsPage extends StatelessWidget {
         return _SectionCard(
           title: '通知',
           children: [
-            if (settings != null) _NotificationToggle(settings: settings),
+            if (settings != null)
+              _SettingSwitch(
+                title: '通知',
+                description: 'オフにすると、新着メッセージの通知を表示しません。',
+                value: settings.enabled,
+                onChanged: settings.setEnabled,
+              ),
+            if (settings != null) const SizedBox(height: 8),
+            if (settings != null)
+              _SettingSwitch(
+                title: '通知音',
+                description: 'オフにすると、通知を表示しても音を鳴らしません。',
+                value: settings.sound,
+                onChanged: settings.setSound,
+              ),
             if (settings != null && fcm != null) const SizedBox(height: 8),
             if (fcm == null)
               const Text(
@@ -188,36 +201,44 @@ class SettingsPage extends StatelessWidget {
   }
 }
 
-class _NotificationToggle extends StatelessWidget {
-  const _NotificationToggle({required this.settings});
+class _SettingSwitch extends StatelessWidget {
+  const _SettingSwitch({
+    required this.title,
+    required this.description,
+    required this.value,
+    required this.onChanged,
+  });
 
-  final NotificationSettings settings;
+  final String title;
+  final String description;
+  final bool value;
+  final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        const Expanded(
+        Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '通知',
-                style: TextStyle(fontSize: 16, color: NoticordColors.fg),
+                title,
+                style: const TextStyle(fontSize: 16, color: NoticordColors.fg),
               ),
-              SizedBox(height: 2),
+              const SizedBox(height: 2),
               Text(
-                'オフにすると、新着メッセージの通知を表示しません。',
-                style: TextStyle(fontSize: 13, color: NoticordColors.muted),
+                description,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: NoticordColors.muted,
+                ),
               ),
             ],
           ),
         ),
-        Switch(
-          value: settings.enabled,
-          onChanged: (value) => settings.setEnabled(value),
-        ),
+        Switch(value: value, onChanged: onChanged),
       ],
     );
   }

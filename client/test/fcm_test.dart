@@ -14,6 +14,11 @@ void main() {
         fcmChannelIdFromData({'url': 'https://example.test/?c=chan2&x=1'}),
         'chan2',
       );
+      expect(fcmChannelIdFromData({'channel_id': 'chan3'}), 'chan3');
+      expect(
+        fcmChannelIdFromData({'channel_id': 'chan3', 'url': '/?c=other'}),
+        'chan3',
+      );
     });
 
     test('returns null when the payload has no channel id', () {
@@ -44,7 +49,7 @@ void main() {
       'https://noticord.example/api/push/fcm/register',
     );
     expect(request.headers['Authorization'], 'Bearer device-token');
-    expect(jsonDecode(request.body), {'token': 'fcm-token-1'});
+    expect(jsonDecode(request.body), {'token': 'fcm-token-1', 'data_only': true});
   });
 
   test('unregisterFcmToken deletes the token registration', () async {

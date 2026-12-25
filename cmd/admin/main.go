@@ -194,6 +194,7 @@ func (s *server) routes(static http.Handler) http.Handler {
 	mux.Handle("POST /api/channels/{id}/webhooks", s.protect(s.createChannelWebhook))
 	mux.Handle("GET /api/channels/{id}/messages", s.protect(s.listChannelMessages))
 	mux.Handle("POST /api/channels/{id}/messages/clear", s.protect(s.clearChannelMessages))
+	mux.Handle("POST /api/channels/{id}/read", s.protect(s.markChannelRead))
 
 	// Webhook / メッセージ単体操作
 	mux.Handle("DELETE /api/tokens/{id}", s.protect(s.deleteToken))
@@ -525,7 +526,9 @@ func (s *server) deleteChannel(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "最後のチャンネルは削除できません"})
 		return
 	}
-	if err := db.DeleteChannel(s.db, r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	s.dismissChannelNotifications(id)
+	if err := db.DeleteChannel(s.db, id); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
@@ -812,22 +815,44 @@ func (s *server) testPush(w http.ResponseWriter, r *http.Request) {
 			log.Printf("test push: list fcm tokens: %v", err)
 		} else {
 			fcmDevices = len(regs)
-			tokens := make([]string, 0, len(regs))
+			var dataOnly, legacy []string
 			for _, reg := range regs {
-				tokens = append(tokens, reg.Token)
+				if reg.DataOnly {
+					dataOnly = append(dataOnly, reg.Token)
+				} else {
+					legacy = append(legacy, reg.Token)
+				}
 			}
-			for _, res := range s.fcm.Send(r.Context(), tokens, fcm.Message{
+			send := func(tokens []string, msg fcm.Message) {
+				if len(tokens) == 0 {
+					return
+				}
+				for _, res := range s.fcm.Send(r.Context(), tokens, msg) {
+					if res.Unregistered {
+						_ = db.DeleteFCMTokenByValue(s.db, res.Token)
+					}
+					if res.Err == nil && res.Status < 400 {
+						fcmSent++
+					}
+				}
+			}
+			// data-only 対応端末はローカル通知経路(通知 ON/OFF・音設定に従う)へ送る。
+			send(dataOnly, fcm.Message{
 				Title: "noticord",
 				Body:  "テスト通知です 🔔",
-				Data:  map[string]string{"url": "/"},
-			}) {
-				if res.Unregistered {
-					_ = db.DeleteFCMTokenByValue(s.db, res.Token)
-				}
-				if res.Err == nil && res.Status < 400 {
-					fcmSent++
-				}
-			}
+				Data: map[string]string{
+					"type":       "message",
+					"channel_id": "noticord-test",
+					"url":        "/?c=noticord-test",
+				},
+				DataOnly:    true,
+				CollapseKey: "noticord-test",
+			})
+			send(legacy, fcm.Message{
+				Title: "noticord",
+				Body:  "テスト通知です 🔔",
+				Data:  map[string]string{"url": "/", "tag": "noticord-test"},
+			})
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

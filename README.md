@@ -10,6 +10,10 @@ Embeds are rendered Discord-style in the history view.
 ## Android client (F-Droid)
 
 The Android app is distributed from a self-hosted F-Droid repository.
+It shows unread counts in the channel list, lets you toggle notification sound in
+Settings (on by default), and dismisses a channel's notifications when you open it
+(`POST /api/channels/{id}/read`; FCM messages are data-only so the app can display
+and cancel them locally). See [`client/README.md`](client/README.md).
 
 ```
 https://nananek.github.io/noticord/fdroid/repo
@@ -188,8 +192,9 @@ docker compose up -d --build
    Enable it on multiple devices to receive on all of them. The same tab also lets you send a test
    notification and toggle the notification sound on/off.
 3. Create a Discord-compatible URL with "Issue URL" and paste it into the Discord Webhook target of the sending service.
-4. Incoming notifications appear as OS notifications + in the history. Embeds (title / description / fields /
-   image / footer / color / basic Markdown) are rendered.
+4. Incoming notifications appear as OS notifications + the history. Opening a channel marks it read and
+   dismisses its notifications on registered devices (including FCM notifications on Android). Embeds
+   (title / description / fields / image / footer / color / basic Markdown) are rendered.
 5. Manage passkeys, linked devices, and bots, and log out from the tabs in Settings. Create multiple named bots in the **Bots** tab; each can be renamed, have its token reissued, or be deleted. A token plaintext is shown only once when created or reissued.
 
 ### Discord compatibility
