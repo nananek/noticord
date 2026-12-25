@@ -12,6 +12,9 @@ const noticordAndroidChannelName = '新着メッセージ';
 const noticordAndroidSilentChannelId = 'noticord_messages_silent';
 const noticordAndroidSilentChannelName = '新着メッセージ (消音)';
 
+/// Freedesktop sound naming spec event used for the Linux notification sound.
+const noticordLinuxSoundName = 'message-new-instant';
+
 const noticordInitializationSettings = InitializationSettings(
   android: AndroidInitializationSettings('@drawable/ic_stat_noticord'),
   linux: LinuxInitializationSettings(defaultActionName: 'Open'),
@@ -50,7 +53,13 @@ NotificationDetails noticordNotificationDetails({required bool sound}) {
       priority: Priority.high,
       playSound: sound,
     ),
-    linux: const LinuxNotificationDetails(),
+    // Linux notifications have no per-app sound channel; pass a freedesktop
+    // sound-name hint so the notification server can play it, and suppress
+    // any server-side default sound when the user turned sound off.
+    linux: LinuxNotificationDetails(
+      sound: sound ? ThemeLinuxSound(noticordLinuxSoundName) : null,
+      suppressSound: !sound,
+    ),
   );
 }
 

@@ -1,3 +1,4 @@
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:noticord_client/src/notifications/notification_service.dart';
 
@@ -19,6 +20,18 @@ void main() {
       noticordAndroidSilentChannelId,
     );
     expect(noticordAndroidChannelId, isNot(noticordAndroidSilentChannelId));
+  });
+
+  test('sound setting maps to Linux sound-name and suppress-sound hints', () {
+    final withSound = noticordNotificationDetails(sound: true);
+    final linuxSound = withSound.linux?.sound;
+    expect(linuxSound, isA<ThemeLinuxSound>());
+    expect((linuxSound! as ThemeLinuxSound).name, noticordLinuxSoundName);
+    expect(withSound.linux?.suppressSound, isFalse);
+
+    final muted = noticordNotificationDetails(sound: false);
+    expect(muted.linux?.sound, isNull);
+    expect(muted.linux?.suppressSound, isTrue);
   });
 
   test('normalizeNotificationBody trims, truncates and fills empty bodies', () {
