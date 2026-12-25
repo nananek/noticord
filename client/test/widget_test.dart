@@ -146,4 +146,45 @@ void main() {
     expect(find.byTooltip('ログアウト'), findsOneWidget);
     expect(find.byIcon(Icons.logout), findsOneWidget);
   });
+
+  testWidgets('ChannelSidebar shows unread count on channel rows and honors badge setting', (tester) async {
+    final chat = ChatController(
+      api: ApiClient(
+        baseUrl: 'https://noticord.example',
+        token: 't',
+        httpClient: _FakeHttp().client,
+      ),
+    );
+    addTearDown(chat.dispose);
+    chat.channels = [
+      Channel.fromJson(channelJson(id: 'c1', name: 'general')),
+      Channel.fromJson(channelJson(id: 'c2', name: 'alerts')),
+      Channel.fromJson(channelJson(id: 'c3', name: 'silent', badge: false)),
+    ];
+    chat.selected = chat.channels.first;
+    chat.unread['c1'] = 3;
+    chat.unread['c2'] = 4;
+    chat.unread['c3'] = 5;
+
+    await tester.pumpWidget(MaterialApp(
+      theme: buildNoticordTheme(),
+      home: Scaffold(
+        body: SizedBox(
+          width: 320,
+          height: 700,
+          child: ChannelSidebar(
+            chat: chat,
+            baseUrl: 'https://noticord.example',
+            onLogout: () {},
+          ),
+        ),
+      ),
+    ));
+
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('4'), findsOneWidget);
+    // badge=OFF のチャンネルは未読件数を表示しない。
+    expect(find.text('5'), findsNothing);
+  });
+
 }

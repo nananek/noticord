@@ -388,10 +388,11 @@ func (h *Handler) deliver(w http.ResponseWriter, r *http.Request, t *db.Token, p
 	if chNotify {
 		// 通知クリックで該当チャンネルを開けるよう URL にチャンネル ID を載せる。
 		notify.Sender{DB: h.DB, FCM: h.FCM, Debug: h.Debug}.Send(push.Notification{
-			Title: notifTitle,
-			Body:  body,
-			URL:   "/?c=" + t.ChannelID,
-			Tag:   "noticord-" + t.ChannelID,
+			Title:     notifTitle,
+			Body:      body,
+			URL:       "/?c=" + t.ChannelID,
+			Tag:       "noticord-" + t.ChannelID,
+			ChannelID: t.ChannelID,
 		})
 	} else {
 		h.debugf("channel #%s is muted, skip push", chName)

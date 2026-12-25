@@ -73,6 +73,7 @@ class _FakeFcmService extends FcmService {
 
 class _InMemoryNotificationStore implements NotificationSettingsStore {
   bool? value;
+  bool? soundValue;
 
   @override
   Future<bool?> readEnabled() async => value;
@@ -80,6 +81,14 @@ class _InMemoryNotificationStore implements NotificationSettingsStore {
   @override
   Future<void> writeEnabled(bool enabled) async {
     value = enabled;
+  }
+
+  @override
+  Future<bool?> readSoundEnabled() async => soundValue;
+
+  @override
+  Future<void> writeSoundEnabled(bool sound) async {
+    soundValue = sound;
   }
 }
 
@@ -252,16 +261,47 @@ void main() {
 
     await _pumpSettings(tester, controller);
 
-    final toggle = find.byType(Switch);
-    expect(toggle, findsOneWidget);
-    expect(tester.widget<Switch>(toggle).value, isTrue);
+    expect(find.text('通知音'), findsOneWidget);
+    final toggles = find.byType(Switch);
+    expect(toggles, findsNWidgets(2));
+    expect(tester.widget<Switch>(toggles.at(0)).value, isTrue);
+    expect(tester.widget<Switch>(toggles.at(1)).value, isTrue);
 
-    await tester.tap(toggle);
+    await tester.tap(toggles.at(0));
     await tester.pumpAndSettle();
 
     expect(settings.enabled, isFalse);
+    expect(settings.sound, isTrue);
     expect(store.value, isFalse);
-    expect(tester.widget<Switch>(toggle).value, isFalse);
+    expect(tester.widget<Switch>(toggles.at(0)).value, isFalse);
+  });
+
+  testWidgets('notification sound toggle flips and persists the setting', (
+    tester,
+  ) async {
+    final store = _InMemoryNotificationStore();
+    final settings = NotificationSettings(store: store);
+    addTearDown(settings.dispose);
+    final fcm = _FakeFcmService()
+      ..configure(isAvailable: true, status: FcmRegistrationStatus.registered);
+    addTearDown(fcm.dispose);
+    final controller = _controller(fcm, notificationSettings: settings);
+    addTearDown(controller.dispose);
+
+    await _pumpSettings(tester, controller);
+
+    final toggles = find.byType(Switch);
+    expect(toggles, findsNWidgets(2));
+    // 通知音は既定で ON。
+    expect(tester.widget<Switch>(toggles.at(1)).value, isTrue);
+
+    await tester.tap(toggles.at(1));
+    await tester.pumpAndSettle();
+
+    expect(settings.sound, isFalse);
+    expect(settings.enabled, isTrue);
+    expect(store.soundValue, isFalse);
+    expect(tester.widget<Switch>(toggles.at(1)).value, isFalse);
   });
 
   testWidgets('Linux hides the FCM permission row', (tester) async {

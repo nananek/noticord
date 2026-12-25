@@ -223,6 +223,15 @@ class ApiClient {
     }
   }
 
+  /// Marks a channel as read (`POST /api/channels/{id}/read`) so the server
+  /// dismisses its active FCM notifications on registered devices.
+  Future<void> markChannelRead(String channelId) async {
+    await _requestJson(
+      'POST',
+      '/api/channels/${Uri.encodeComponent(channelId)}/read',
+    );
+  }
+
   /// Registers this device's FCM token (`POST /api/push/fcm/register`).
   Future<void> registerFcmToken(String token) async {
     await _requestJson(

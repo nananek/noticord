@@ -93,7 +93,11 @@ class ChatController extends ChangeNotifier {
       }
     }
     final current = selected;
-    if (current != null) await _loadMessages(current);
+    if (current != null) {
+      unawaited(_cancelNotifications(current.id));
+      unawaited(_markChannelRead(current.id));
+      await _loadMessages(current);
+    }
     _started = true;
     _suspended = false;
     _subscribeEvents();
@@ -125,7 +129,11 @@ class ChatController extends ChangeNotifier {
     await refreshChannels();
     if (_disposed || _stopped || _suspended) return;
     final current = selected;
-    if (current != null) await _loadMessages(current);
+    if (current != null) {
+      unawaited(_cancelNotifications(current.id));
+      unawaited(_markChannelRead(current.id));
+      await _loadMessages(current);
+    }
     if (_disposed || _stopped || _suspended) return;
     _subscribeEvents();
   }
@@ -184,6 +192,7 @@ class ChatController extends ChangeNotifier {
 
   Future<void> selectChannel(Channel channel) async {
     unawaited(_cancelNotifications(channel.id));
+    unawaited(_markChannelRead(channel.id));
     if (selected?.id == channel.id) {
       unread[channel.id] = 0;
       _notify();
@@ -315,6 +324,14 @@ class ChatController extends ChangeNotifier {
       await notifier.cancelForChannel(channelId);
     } catch (_) {
       // Notifications are best-effort.
+    }
+  }
+
+  Future<void> _markChannelRead(String channelId) async {
+    try {
+      await api.markChannelRead(channelId);
+    } catch (_) {
+      // Read/dismissal is best-effort; opening the channel still works.
     }
   }
 

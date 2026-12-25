@@ -157,6 +157,14 @@ CREATE TABLE IF NOT EXISTS fcm_tokens (
     fcm_token TEXT NOT NULL UNIQUE,
     updated_at INTEGER NOT NULL DEFAULT 0
 );
+-- 端末ごとに表示中の FCM 通知。既読時に取り消す宛先を引くために使う。
+CREATE TABLE IF NOT EXISTS active_notifications (
+    device_token_id TEXT NOT NULL,
+    channel_id      TEXT NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    PRIMARY KEY (device_token_id, channel_id)
+);
+CREATE INDEX IF NOT EXISTS idx_active_notifications_channel ON active_notifications(channel_id);
 CREATE TABLE IF NOT EXISTS bots (
   id              TEXT PRIMARY KEY,
   name            TEXT NOT NULL,
@@ -637,6 +645,7 @@ func DeleteChannel(d *sql.DB, id string) error {
 		return err
 	}
 	for _, q := range []string{
+		"DELETE FROM active_notifications WHERE channel_id=?",
 		"DELETE FROM messages WHERE channel_id=?",
 		"DELETE FROM tokens WHERE channel_id=?",
 		"DELETE FROM channels WHERE id=?",

@@ -122,11 +122,21 @@ func TestWebhookFCMDeliveredWithoutVAPID(t *testing.T) {
 	if got.Token != "fcm-token-1" {
 		t.Fatalf("token = %q", got.Token)
 	}
-	if got.Notification["title"] != "#alerts · grafana" || got.Notification["body"] != "hello fcm" {
-		t.Fatalf("notification = %#v", got.Notification)
+	if got.Notification != nil {
+		t.Fatalf("expected data-only fcm message, got notification = %#v", got.Notification)
 	}
-	if got.Data["url"] != "/?c="+tok.ChannelID || got.Data["tag"] != "noticord-"+tok.ChannelID {
+	if got.Data["title"] != "#alerts · grafana" || got.Data["body"] != "hello fcm" {
+		t.Fatalf("data title/body = %#v", got.Data)
+	}
+	if got.Data["type"] != "message" ||
+		got.Data["url"] != "/?c="+tok.ChannelID ||
+		got.Data["tag"] != "noticord-"+tok.ChannelID ||
+		got.Data["channel_id"] != tok.ChannelID {
 		t.Fatalf("data = %#v", got.Data)
+	}
+	active, err := db.ListActiveNotificationTokens(d, tok.ChannelID)
+	if err != nil || len(active) != 1 || active[0].DeviceTokenID != "device-1" || active[0].Token != "fcm-token-1" {
+		t.Fatalf("active notifications = %#v err=%v", active, err)
 	}
 }
 

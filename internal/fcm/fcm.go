@@ -222,11 +222,13 @@ func (s *Sender) signedJWT() (string, error) {
 	return unsigned + "." + base64.RawURLEncoding.EncodeToString(sig), nil
 }
 
-// Message は 1 件の通知。
+// Message は 1 件の通知。DataOnly が true の場合は通知ペイロードを付けず
+// data だけで送り、端末側のバックグラウンドハンドラに表示・取り消しを委ねる。
 type Message struct {
-	Title string
-	Body  string
-	Data  map[string]string
+	Title    string
+	Body     string
+	Data     map[string]string
+	DataOnly bool
 }
 
 // Result は端末トークン 1 件への送信結果。
@@ -240,7 +242,7 @@ type Result struct {
 type sendRequest struct {
 	Message struct {
 		Token        string            `json:"token"`
-		Notification map[string]string `json:"notification"`
+		Notification map[string]string `json:"notification,omitempty"`
 		Data         map[string]string `json:"data,omitempty"`
 		Android      map[string]string `json:"android"`
 	} `json:"message"`
@@ -281,11 +283,29 @@ func (s *Sender) Send(ctx context.Context, tokens []string, m Message) []Result 
 func (s *Sender) sendOne(ctx context.Context, url, accessToken, deviceToken string, m Message) Result {
 	var payload sendRequest
 	payload.Message.Token = deviceToken
-	payload.Message.Notification = map[string]string{"title": m.Title, "body": m.Body}
-	if len(m.Data) > 0 {
-		payload.Message.Data = m.Data
-	}
 	payload.Message.Android = map[string]string{"priority": "HIGH"}
+	if m.DataOnly {
+		// data-only でもバックグラウンド表示に必要な title/body を data に載せる。
+		// 元の map を共有しているので、goroutine 間の競合を避けるため複製する。
+		data := make(map[string]string, len(m.Data)+2)
+		for k, v := range m.Data {
+			data[k] = v
+		}
+		if m.Title != "" {
+			data["title"] = m.Title
+		}
+		if m.Body != "" {
+			data["body"] = m.Body
+		}
+		if len(data) > 0 {
+			payload.Message.Data = data
+		}
+	} else {
+		payload.Message.Notification = map[string]string{"title": m.Title, "body": m.Body}
+		if len(m.Data) > 0 {
+			payload.Message.Data = m.Data
+		}
+	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return Result{Token: deviceToken, Err: err}

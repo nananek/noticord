@@ -54,3 +54,15 @@ self.addEventListener('notificationclick', (event) => {
     })
   );
 });
+
+// 開いている画面でチャンネルが既読になったら、同じ tag の通知を閉じる。
+self.addEventListener('message', (event) => {
+  const data = event.data || {};
+  if (data.type !== 'dismiss' || !data.channel) return;
+  const tag = 'noticord-' + data.channel;
+  event.waitUntil(
+    self.registration.getNotifications({ tag }).then((notifications) => {
+      for (const notification of notifications) notification.close();
+    })
+  );
+});

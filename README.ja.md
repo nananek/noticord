@@ -9,6 +9,9 @@ noticord の URL を貼るだけで、自分のスマホ/PC に OS 通知が飛�
 ## Android クライアント(F-Droid)
 
 Android アプリは自前の F-Droid リポジトリで配布しています。
+チャンネル一覧に未読件数バッジを表示し、設定画面で通知音をオン/オフできます(既定は ON)。
+チャンネルを開くと既読になり、そのチャンネルの通知を閉じます(`POST /api/channels/{id}/read`。
+FCM は data-only で送り、アプリ側で表示・取り消しを行います)。詳細は [`client/README.md`](client/README.md) を参照してください。
 
 ```
 https://nananek.github.io/noticord/fdroid/repo
@@ -183,7 +186,9 @@ docker compose up -d --build
 1. tailnet 経由で管理画面を開き、ユーザー名とパスワード(またはパスキー)でログインして、**ホーム画面に追加**で PWA 化する。
 2. サイドバー下部の **設定** を開き、**通知** タブで **「通知を有効化」**を押して通知を許可する。複数デバイスで有効化すれば全部に届きます。同じタブからテスト通知の送信や、通知音のオン/オフ切り替えができます。
 3. 「URL を発行」で Discord 互換 URL を作成し、送信元サービスの Discord Webhook 先に貼り付ける。
-4. 届いた通知は OS 通知と履歴に表示されます。embed(title / description / fields / image / footer / 色 / 簡易 Markdown)を整形表示します。
+4. 届いた通知は OS 通知と履歴に表示されます。チャンネルを開くと既読になり、登録済み端末の
+   そのチャンネルの通知(Android の FCM 通知を含む)が閉じます。embed(title / description / fields /
+   image / footer / 色 / 簡易 Markdown)を整形表示します。
 5. パスキー・連携済み端末・Bot の管理、ログアウトは設定モーダルの各タブから行えます。Bot は **Bot** タブで名前を付けて複数作成でき、名前変更・トークン再発行・削除ができます。トークンの平文は作成時と再発行時に一度だけ表示されます。
 
 ### Discord 互換について

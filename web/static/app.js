@@ -2273,9 +2273,32 @@ function renderEmptyMain() {
   $('timeline').innerHTML = `<p class="center">${escapeHtml(tr('timeline.no_channels'))}</p>`;
 }
 
+// 既読にしたチャンネルの通知を閉じ、サーバー側の FCM 通知管理にも伝える。
+// Web Push の通知は Service Worker が channel の tag で閉じる。
+function dismissChannelNotifications(channelId) {
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.getRegistration().then((reg) => {
+    if (!reg) return;
+    const worker = reg.active || navigator.serviceWorker.controller;
+    if (worker) {
+      worker.postMessage({ type: 'dismiss', channel: channelId });
+      return;
+    }
+    return reg.getNotifications({ tag: 'noticord-' + channelId }).then((ns) => {
+      ns.forEach((n) => n.close());
+    });
+  }).catch(() => {});
+}
+
+function markChannelRead(channelId) {
+  api('/api/channels/' + encodeURIComponent(channelId) + '/read', { method: 'POST' }).catch(() => {});
+}
+
 async function selectChannel(id) {
   state.current = id;
   state.unread[id] = 0; // 開いたら未読クリア
+  dismissChannelNotifications(id);
+  markChannelRead(id);
   const ch = state.channels.find((c) => c.id === id);
   renderChannelList();
   if (ch) {
@@ -2773,6 +2796,10 @@ function connectSSE() {
     }
     if (ev.channel_id === state.current) {
       appendMessage(m);
+      if (!document.hidden) {
+        dismissChannelNotifications(ev.channel_id);
+        markChannelRead(ev.channel_id);
+      }
     } else {
       state.unread[ev.channel_id] = (state.unread[ev.channel_id] || 0) + 1;
       renderChannelList();

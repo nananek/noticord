@@ -27,6 +27,7 @@ Future<void> main() async {
   await notificationSettings.load();
   final notifier = FlutterLocalNotifier(
     isEnabled: () => notificationSettings.enabled,
+    isSoundEnabled: () => notificationSettings.sound,
   );
   final controller = AppController(
     auth: auth,

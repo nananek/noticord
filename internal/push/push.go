@@ -74,10 +74,11 @@ func EndpointHost(endpoint string) string {
 
 // Notification は Service Worker へ渡す JSON ペイロード。
 type Notification struct {
-	Title string `json:"title"`
-	Body  string `json:"body"`
-	URL   string `json:"url,omitempty"`
-	Tag   string `json:"tag,omitempty"`
+	Title     string `json:"title"`
+	Body      string `json:"body"`
+	URL       string `json:"url,omitempty"`
+	Tag       string `json:"tag,omitempty"`
+	ChannelID string `json:"-"`
 }
 
 type Sender struct {

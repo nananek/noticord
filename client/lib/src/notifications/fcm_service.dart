@@ -1,19 +1,89 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../api/api_client.dart';
 import 'notification_service.dart';
+import 'notification_settings.dart';
+
+String? _nonEmptyString(Object? value) {
+  if (value is! String) return null;
+  final trimmed = value.trim();
+  return trimmed.isEmpty ? null : trimmed;
+}
 
 /// Extracts the channel id from an FCM data payload. The server sends
-/// `url: /?c=<channelId>`, the same shape as Web Push.
+/// `channel_id` plus `url: /?c=<channelId>`, the same shape as Web Push.
 String? fcmChannelIdFromData(Map<String, dynamic> data) {
-  final url = data['url'];
-  if (url is! String || url.isEmpty) return null;
+  final explicit = _nonEmptyString(data['channel_id']);
+  if (explicit != null) return explicit;
+  final url = _nonEmptyString(data['url']);
+  if (url == null) return null;
   final channelId = Uri.tryParse(url)?.queryParameters['c'];
   return (channelId == null || channelId.isEmpty) ? null : channelId;
+}
+
+/// FCM background isolate entrypoint. Server notifications are data-only so
+/// the app can show them through the shared local channel (and cancel them
+/// when a `dismiss` message arrives after the channel is read).
+@pragma('vm:entry-point')
+Future<void> noticordFcmBackgroundHandler(RemoteMessage message) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+  try {
+    await Firebase.initializeApp();
+  } catch (_) {
+    return;
+  }
+  final data = message.data;
+  final channelId = fcmChannelIdFromData(data);
+  if (channelId == null) return;
+  final plugin = FlutterLocalNotificationsPlugin();
+  try {
+    await plugin.initialize(settings: noticordInitializationSettings);
+  } catch (_) {
+    return;
+  }
+  if (data['type'] == 'dismiss') {
+    await cancelNoticordNotification(plugin: plugin, channelId: channelId);
+    return;
+  }
+  const store = SecureNotificationSettingsStore(FlutterSecureStorage());
+  var enabled = true;
+  var sound = true;
+  try {
+    enabled = await store.readEnabled() ?? true;
+  } catch (_) {
+    // Fall back to the default (on).
+  }
+  try {
+    sound = await store.readSoundEnabled() ?? true;
+  } catch (_) {
+    // Fall back to the default (on).
+  }
+  if (!enabled) return;
+  final title =
+      _nonEmptyString(data['title']) ??
+      _nonEmptyString(message.notification?.title) ??
+      'noticord';
+  final body = normalizeNotificationBody(
+    _nonEmptyString(data['body']) ??
+        _nonEmptyString(message.notification?.body) ??
+        '',
+  );
+  await showNoticordNotification(
+    plugin: plugin,
+    channelId: channelId,
+    title: title,
+    body: body,
+    sound: sound,
+  );
 }
 
 /// State of the server-side FCM token registration.
@@ -63,6 +133,7 @@ class FcmService extends ChangeNotifier {
 
   ApiClient? _api;
   String? _token;
+  bool _backgroundHandlerRegistered = false;
   StreamSubscription<String>? _tokenSub;
   StreamSubscription<RemoteMessage>? _messageSub;
   StreamSubscription<RemoteMessage>? _openedSub;
@@ -100,6 +171,7 @@ class FcmService extends ChangeNotifier {
     }
     if (!identical(_api, api)) return;
     _updateAvailable(true);
+    _registerBackgroundHandler();
     final messaging = FirebaseMessaging.instance;
     try {
       final settings = await messaging.requestPermission();
@@ -202,6 +274,7 @@ class FcmService extends ChangeNotifier {
       }
       if (!identical(_api, api)) return false;
       _updateAvailable(true);
+      _registerBackgroundHandler();
     }
     final messaging = FirebaseMessaging.instance;
     AuthorizationStatus permission;
@@ -270,15 +343,36 @@ class FcmService extends ChangeNotifier {
     }
   }
 
+  void _registerBackgroundHandler() {
+    if (_backgroundHandlerRegistered) return;
+    try {
+      FirebaseMessaging.onBackgroundMessage(noticordFcmBackgroundHandler);
+      _backgroundHandlerRegistered = true;
+    } catch (_) {
+      // Background delivery is best-effort; foreground/SSE still works.
+    }
+  }
+
   void _onForegroundMessage(RemoteMessage message) {
     if (_api == null) return;
-    final channelId = fcmChannelIdFromData(message.data);
+    final data = message.data;
+    final channelId = fcmChannelIdFromData(data);
     if (channelId == null) return;
+    if (data['type'] == 'dismiss') {
+      unawaited(notifier.cancelForChannel(channelId));
+      return;
+    }
     unawaited(
       notifier.showPush(
         channelId: channelId,
-        title: message.notification?.title ?? 'noticord',
-        body: message.notification?.body ?? '',
+        title:
+            _nonEmptyString(data['title']) ??
+            _nonEmptyString(message.notification?.title) ??
+            'noticord',
+        body:
+            _nonEmptyString(data['body']) ??
+            _nonEmptyString(message.notification?.body) ??
+            '',
       ),
     );
   }

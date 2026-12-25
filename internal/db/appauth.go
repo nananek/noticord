@@ -128,6 +128,9 @@ func ListDeviceTokens(d *sql.DB) ([]DeviceToken, error) {
 // DeleteDeviceToken はデバイストークンを失効させる(行を消すので即座に使えなくなる)。
 // 紐づく FCM 登録も一緒に消す。
 func DeleteDeviceToken(d *sql.DB, id string) error {
+	if _, err := d.Exec("DELETE FROM active_notifications WHERE device_token_id=?", id); err != nil {
+		return err
+	}
 	if _, err := d.Exec("DELETE FROM fcm_tokens WHERE device_token_id=?", id); err != nil {
 		return err
 	}

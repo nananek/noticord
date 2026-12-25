@@ -899,10 +899,11 @@ func (s *server) notifyBotMessage(m *db.Message) {
 		title = "#" + chName + " · " + username
 	}
 	notify.Sender{DB: s.db, FCM: s.fcm, Debug: s.cfg.Debug}.Send(push.Notification{
-		Title: title,
-		Body:  body,
-		URL:   "/?c=" + m.ChannelID,
-		Tag:   "noticord-" + m.ChannelID,
+		Title:     title,
+		Body:      body,
+		URL:       "/?c=" + m.ChannelID,
+		Tag:       "noticord-" + m.ChannelID,
+		ChannelID: m.ChannelID,
 	})
 }
 

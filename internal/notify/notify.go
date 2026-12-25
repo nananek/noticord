@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 
 	"noticord/internal/db"
 	"noticord/internal/fcm"
@@ -86,6 +87,8 @@ func (s Sender) fanoutWebPush(n push.Notification) {
 
 // fanoutFCM は登録済み端末へ FCM を送る。FCM が無効な構成では Sender が
 // nil のため何もしない。失効したトークン(UNREGISTERED)は登録から掃除する。
+// 通知は data-only で送り、端末側でローカル通知として表示・既読時に取り消す。
+// 表示中の通知は端末・チャンネル単位で DB に記録し、既読時の取り消し先にする。
 func (s Sender) fanoutFCM(n push.Notification) {
 	if s.FCM == nil {
 		return
@@ -99,21 +102,27 @@ func (s Sender) fanoutFCM(n push.Notification) {
 		return
 	}
 	tokens := make([]string, 0, len(regs))
+	byToken := make(map[string]db.FCMToken, len(regs))
 	for _, reg := range regs {
 		tokens = append(tokens, reg.Token)
+		byToken[reg.Token] = reg
 	}
-	data := map[string]string{}
+	data := map[string]string{"type": "message"}
 	if n.URL != "" {
 		data["url"] = n.URL
 	}
 	if n.Tag != "" {
 		data["tag"] = n.Tag
 	}
+	if n.ChannelID != "" {
+		data["channel_id"] = n.ChannelID
+	}
 	s.debugf("fanout fcm to %d device(s)", len(tokens))
 	for _, res := range s.FCM.Send(context.Background(), tokens, fcm.Message{
-		Title: n.Title,
-		Body:  n.Body,
-		Data:  data,
+		Title:    n.Title,
+		Body:     n.Body,
+		Data:     data,
+		DataOnly: true,
 	}) {
 		if res.Unregistered {
 			_ = db.DeleteFCMTokenByValue(s.DB, res.Token)
@@ -125,5 +134,54 @@ func (s Sender) fanoutFCM(n push.Notification) {
 			continue
 		}
 		s.debugf("fcm sent status=%d", res.Status)
+		if n.ChannelID == "" {
+			continue
+		}
+		if reg, ok := byToken[res.Token]; ok {
+			if err := db.UpsertActiveNotification(s.DB, reg.DeviceTokenID, n.ChannelID, time.Now()); err != nil {
+				log.Printf("record active notification: %v", err)
+			}
+		}
+	}
+}
+
+// DismissChannel はチャンネルが既読になったとき、表示中の FCM 通知を
+// 端末側で取り消すよう data-only メッセージを送り、管理行を消す。
+// FCM が無効な構成では管理行のクリアだけを行う。
+func (s Sender) DismissChannel(ctx context.Context, channelID string) {
+	if channelID == "" {
+		return
+	}
+	regs, err := db.ListActiveNotificationTokens(s.DB, channelID)
+	if err != nil {
+		log.Printf("list active notifications: %v", err)
+	}
+	if err := db.DeleteActiveNotificationsByChannel(s.DB, channelID); err != nil {
+		log.Printf("delete active notifications: %v", err)
+	}
+	if s.FCM == nil || len(regs) == 0 {
+		return
+	}
+	tokens := make([]string, 0, len(regs))
+	for _, reg := range regs {
+		tokens = append(tokens, reg.Token)
+	}
+	s.debugf("dismiss fcm notifications for %d device(s)", len(tokens))
+	data := map[string]string{
+		"type":       "dismiss",
+		"channel_id": channelID,
+		"url":        "/?c=" + channelID,
+	}
+	for _, res := range s.FCM.Send(ctx, tokens, fcm.Message{DataOnly: true, Data: data}) {
+		if res.Unregistered {
+			_ = db.DeleteFCMTokenByValue(s.DB, res.Token)
+			log.Printf("pruned unregistered fcm token (status=%d)", res.Status)
+			continue
+		}
+		if res.Err != nil {
+			log.Printf("fcm dismiss error: %v", res.Err)
+			continue
+		}
+		s.debugf("fcm dismissed status=%d", res.Status)
 	}
 }

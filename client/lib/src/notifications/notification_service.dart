@@ -5,7 +5,90 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart'
 
 import '../models/models.dart';
 
-/// Presents local notifications for new messages received over SSE.
+/// Android notification channel shared by foreground/background local
+/// notifications and the manifest default channel id.
+const noticordAndroidChannelId = 'noticord_messages';
+const noticordAndroidChannelName = '新着メッセージ';
+const noticordAndroidSilentChannelId = 'noticord_messages_silent';
+const noticordAndroidSilentChannelName = '新着メッセージ (消音)';
+
+const noticordInitializationSettings = InitializationSettings(
+  android: AndroidInitializationSettings('@drawable/ic_stat_noticord'),
+  linux: LinuxInitializationSettings(defaultActionName: 'Open'),
+);
+
+/// Stable notification id per channel so a new message replaces the previous
+/// notification and one cancel call works from the background isolate too.
+int notificationIdForChannel(String channelId) {
+  var hash = 0x811c9dc5;
+  for (final unit in channelId.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0xffffffff;
+  }
+  return hash & 0x7fffffff;
+}
+
+String normalizeNotificationBody(String raw) {
+  var body = raw.trim();
+  if (body.isEmpty) body = '(本文なし)';
+  if (body.length > 200) body = '${body.substring(0, 200)}…';
+  return body;
+}
+
+String noticordAndroidChannelIdForSound(bool sound) =>
+    sound ? noticordAndroidChannelId : noticordAndroidSilentChannelId;
+
+NotificationDetails noticordNotificationDetails({required bool sound}) {
+  // Android 8+ fixes sound on the notification channel, so use separate
+  // channels instead of only toggling playSound on one channel.
+  return NotificationDetails(
+    android: AndroidNotificationDetails(
+      noticordAndroidChannelIdForSound(sound),
+      sound ? noticordAndroidChannelName : noticordAndroidSilentChannelName,
+      channelDescription: 'noticord の新着メッセージ通知',
+      importance: Importance.high,
+      priority: Priority.high,
+      playSound: sound,
+    ),
+    linux: const LinuxNotificationDetails(),
+  );
+}
+
+/// Shows a channel notification using the stable channel id. Shared by the
+/// foreground notifier and the FCM background isolate.
+Future<void> showNoticordNotification({
+  required FlutterLocalNotificationsPlugin plugin,
+  required String channelId,
+  required String title,
+  required String body,
+  required bool sound,
+}) async {
+  try {
+    await plugin.show(
+      id: notificationIdForChannel(channelId),
+      title: title,
+      body: body,
+      notificationDetails: noticordNotificationDetails(sound: sound),
+      payload: channelId,
+    );
+  } catch (_) {
+    // Ignore platform notification failures.
+  }
+}
+
+/// Cancels the stable notification for a channel in any isolate.
+Future<void> cancelNoticordNotification({
+  required FlutterLocalNotificationsPlugin plugin,
+  required String channelId,
+}) async {
+  try {
+    await plugin.cancel(id: notificationIdForChannel(channelId));
+  } catch (_) {
+    // Ignore platform notification failures.
+  }
+}
+
+/// Presents local notifications for new messages received over SSE/FCM.
 abstract class LocalNotifier {
   Future<void> initialize();
   Future<void> showMessage({
@@ -41,6 +124,7 @@ class FlutterLocalNotifier implements LocalNotifier {
   FlutterLocalNotifier({
     FlutterLocalNotificationsPlugin? plugin,
     this.isEnabled,
+    this.isSoundEnabled,
   }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
 
   final FlutterLocalNotificationsPlugin _plugin;
@@ -51,10 +135,12 @@ class FlutterLocalNotifier implements LocalNotifier {
   /// Null means notifications are always on.
   final bool Function()? isEnabled;
 
+  /// Reports the user's notification-sound choice. Null means sound is on.
+  final bool Function()? isSoundEnabled;
+
   bool get _enabled => isEnabled?.call() ?? true;
+  bool get _soundEnabled => isSoundEnabled?.call() ?? true;
   bool _initialized = false;
-  int _nextId = 1000;
-  final Map<String, List<int>> _idsByChannel = {};
   final Map<String, DateTime> _recentShows = {};
   final StreamController<String> _taps = StreamController<String>.broadcast();
   String? _launchChannelId;
@@ -69,19 +155,12 @@ class FlutterLocalNotifier implements LocalNotifier {
     return id;
   }
 
-  static const _channelId = 'noticord_messages';
-  static const _channelName = '新着メッセージ';
-
   @override
   Future<void> initialize() async {
     if (_initialized) return;
-    const settings = InitializationSettings(
-      android: AndroidInitializationSettings('@drawable/ic_stat_noticord'),
-      linux: LinuxInitializationSettings(defaultActionName: 'Open'),
-    );
     try {
       await _plugin.initialize(
-        settings: settings,
+        settings: noticordInitializationSettings,
         onDidReceiveNotificationResponse: (response) {
           final payload = response.payload;
           if (payload != null && payload.isNotEmpty) {
@@ -121,13 +200,6 @@ class FlutterLocalNotifier implements LocalNotifier {
     return false;
   }
 
-  String _normalizeBody(String raw) {
-    var body = raw.trim();
-    if (body.isEmpty) body = '(本文なし)';
-    if (body.length > 200) body = '${body.substring(0, 200)}…';
-    return body;
-  }
-
   @override
   Future<void> showMessage({
     required String channelId,
@@ -137,7 +209,7 @@ class FlutterLocalNotifier implements LocalNotifier {
     if (!_enabled) return;
     if (!_initialized) await initialize();
     if (!_initialized) return;
-    final body = _normalizeBody(message.notificationBody);
+    final body = normalizeNotificationBody(message.notificationBody);
     if (_isDuplicate(channelId, body)) return;
     await _show(channelId: channelId, title: '#$channelName', body: body);
   }
@@ -151,7 +223,7 @@ class FlutterLocalNotifier implements LocalNotifier {
     if (!_enabled) return;
     if (!_initialized) await initialize();
     if (!_initialized) return;
-    final normalized = _normalizeBody(body);
+    final normalized = normalizeNotificationBody(body);
     if (_isDuplicate(channelId, normalized)) return;
     await _show(channelId: channelId, title: title, body: normalized);
   }
@@ -160,42 +232,20 @@ class FlutterLocalNotifier implements LocalNotifier {
     required String channelId,
     required String title,
     required String body,
-  }) async {
-    const details = NotificationDetails(
-      android: AndroidNotificationDetails(
-        _channelId,
-        _channelName,
-        channelDescription: 'noticord の新着メッセージ通知',
-        importance: Importance.high,
-        priority: Priority.high,
-      ),
-      linux: LinuxNotificationDetails(),
+  }) {
+    return showNoticordNotification(
+      plugin: _plugin,
+      channelId: channelId,
+      title: title,
+      body: body,
+      sound: _soundEnabled,
     );
-    final id = _nextId++;
-    _idsByChannel.putIfAbsent(channelId, () => []).add(id);
-    try {
-      await _plugin.show(
-        id: id,
-        title: title,
-        body: body,
-        notificationDetails: details,
-        payload: channelId,
-      );
-    } catch (_) {
-      // Ignore platform notification failures.
-    }
   }
 
   @override
   Future<void> cancelForChannel(String channelId) async {
-    final ids = _idsByChannel.remove(channelId);
-    if (ids == null || ids.isEmpty) return;
-    for (final id in ids) {
-      try {
-        await _plugin.cancel(id: id);
-      } catch (_) {
-        // Ignore platform notification failures.
-      }
-    }
+    if (!_initialized) await initialize();
+    if (!_initialized) return;
+    await cancelNoticordNotification(plugin: _plugin, channelId: channelId);
   }
 }
