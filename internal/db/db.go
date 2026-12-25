@@ -155,7 +155,8 @@ CREATE TABLE IF NOT EXISTS device_tokens (
 CREATE TABLE IF NOT EXISTS fcm_tokens (
     device_token_id TEXT PRIMARY KEY REFERENCES device_tokens(id),
     fcm_token TEXT NOT NULL UNIQUE,
-    updated_at INTEGER NOT NULL DEFAULT 0
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    data_only INTEGER NOT NULL DEFAULT 0
 );
 -- 端末ごとに表示中の FCM 通知。既読時に取り消す宛先を引くために使う。
 CREATE TABLE IF NOT EXISTS active_notifications (
@@ -165,6 +166,12 @@ CREATE TABLE IF NOT EXISTS active_notifications (
     PRIMARY KEY (device_token_id, channel_id)
 );
 CREATE INDEX IF NOT EXISTS idx_active_notifications_channel ON active_notifications(channel_id);
+-- チャンネルごとの既読世代。送信中に既読になった通知を完了時に取り消すために使う。
+CREATE TABLE IF NOT EXISTS channel_reads (
+    channel_id TEXT PRIMARY KEY,
+    generation INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS bots (
   id              TEXT PRIMARY KEY,
   name            TEXT NOT NULL,
@@ -272,6 +279,8 @@ func migrate(d *sql.DB) error {
 		{"channels", "badge", "ALTER TABLE channels ADD COLUMN badge INTEGER NOT NULL DEFAULT 1"},
 		// モーダルの配信先（操作したクライアント）の記録。
 		{"bot_interactions", "origin_client", "ALTER TABLE bot_interactions ADD COLUMN origin_client TEXT NOT NULL DEFAULT ''"},
+		// data-only FCM 通知に対応した端末か(既存端末は従来表示のまま)。
+		{"fcm_tokens", "data_only", "ALTER TABLE fcm_tokens ADD COLUMN data_only INTEGER NOT NULL DEFAULT 0"},
 	} {
 		ok, err := hasColumn(d, m.table, m.col)
 		if err != nil {
@@ -646,6 +655,7 @@ func DeleteChannel(d *sql.DB, id string) error {
 	}
 	for _, q := range []string{
 		"DELETE FROM active_notifications WHERE channel_id=?",
+		"DELETE FROM channel_reads WHERE channel_id=?",
 		"DELETE FROM messages WHERE channel_id=?",
 		"DELETE FROM tokens WHERE channel_id=?",
 		"DELETE FROM channels WHERE id=?",

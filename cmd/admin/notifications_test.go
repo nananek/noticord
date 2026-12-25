@@ -81,3 +81,33 @@ func TestMarkChannelReadDismissesActiveFCMNotifications(t *testing.T) {
 		t.Fatalf("second read sent fcm again: %#v", sends)
 	}
 }
+
+func TestTestPushFCMSendsDataOnlyToCapableDevice(t *testing.T) {
+	d := newTestDB(t)
+	cfg := testAdminConfig(t)
+	sender, cap := newTestFCMSender(t)
+	s := &server{db: d, cfg: cfg, fcm: sender}
+	mux := s.routes(http.NotFoundHandler())
+	if _, err := db.EnsureVAPID(d, "mailto:test@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	registerFCMToken(t, d, "device-1", "fcm-token-1")
+	cookie, _ := createTestSession(t, d)
+
+	rec := doJSON(t, mux, http.MethodPost, "/api/test", nil, cookie)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("test push: status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	sends := cap.all()
+	if len(sends) != 1 {
+		t.Fatalf("fcm sends = %d, want 1", len(sends))
+	}
+	msg := sends[0].Message
+	if msg.Notification != nil {
+		t.Fatalf("test push must be data-only, got notification = %#v", msg.Notification)
+	}
+	if msg.Data["type"] != "message" || msg.Data["channel_id"] != "noticord-test" ||
+		msg.Data["title"] != "noticord" || msg.Data["body"] != "テスト通知です 🔔" {
+		t.Fatalf("data = %#v", msg.Data)
+	}
+}

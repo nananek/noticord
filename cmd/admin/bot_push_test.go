@@ -102,7 +102,7 @@ func registerFCMToken(t *testing.T, d *sql.DB, deviceID, token string) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.UpsertFCMToken(d, deviceID, token, now); err != nil {
+	if err := db.UpsertFCMTokenWithCapability(d, deviceID, token, true, now); err != nil {
 		t.Fatal(err)
 	}
 }

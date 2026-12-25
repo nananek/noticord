@@ -253,10 +253,16 @@ class ChatController extends ChangeNotifier {
           if (!messages.any((m) => m.id == message.id)) {
             messages = [...messages, message];
           }
-        } else if (channel != null) {
-          unread[event.channelId] = (unread[event.channelId] ?? 0) + 1;
+          // 開いているチャンネルに届いたメッセージは既読として扱い、
+          // 表示中の通知も閉じる(サーバー側の通知管理にも伝える)。
+          unawaited(_cancelNotifications(event.channelId));
+          unawaited(_markChannelRead(event.channelId));
+        } else {
+          if (channel != null) {
+            unread[event.channelId] = (unread[event.channelId] ?? 0) + 1;
+          }
+          unawaited(_showNotification(channel?.name ?? event.channelId, message));
         }
-        unawaited(_showNotification(channel?.name ?? event.channelId, message));
         _notify();
       case RealtimeEventType.update:
         final message = event.message;

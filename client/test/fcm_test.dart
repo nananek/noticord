@@ -49,7 +49,7 @@ void main() {
       'https://noticord.example/api/push/fcm/register',
     );
     expect(request.headers['Authorization'], 'Bearer device-token');
-    expect(jsonDecode(request.body), {'token': 'fcm-token-1'});
+    expect(jsonDecode(request.body), {'token': 'fcm-token-1', 'data_only': true});
   });
 
   test('unregisterFcmToken deletes the token registration', () async {
@@ -70,7 +70,7 @@ void main() {
       request.url.toString(),
       'https://noticord.example/api/push/fcm/register',
     );
-    expect(jsonDecode(request.body), {'token': 'fcm-token-1'});
+    expect(jsonDecode(request.body), {'token': 'fcm-token-1', 'data_only': true});
   });
 
   group('FcmService registration state', () {

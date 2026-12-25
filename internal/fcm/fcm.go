@@ -225,10 +225,11 @@ func (s *Sender) signedJWT() (string, error) {
 // Message は 1 件の通知。DataOnly が true の場合は通知ペイロードを付けず
 // data だけで送り、端末側のバックグラウンドハンドラに表示・取り消しを委ねる。
 type Message struct {
-	Title    string
-	Body     string
-	Data     map[string]string
-	DataOnly bool
+	Title       string
+	Body        string
+	Data        map[string]string
+	DataOnly    bool
+	CollapseKey string
 }
 
 // Result は端末トークン 1 件への送信結果。
@@ -284,6 +285,9 @@ func (s *Sender) sendOne(ctx context.Context, url, accessToken, deviceToken stri
 	var payload sendRequest
 	payload.Message.Token = deviceToken
 	payload.Message.Android = map[string]string{"priority": "HIGH"}
+	if m.CollapseKey != "" {
+		payload.Message.Android["collapse_key"] = m.CollapseKey
+	}
 	if m.DataOnly {
 		// data-only でもバックグラウンド表示に必要な title/body を data に載せる。
 		// 元の map を共有しているので、goroutine 間の競合を避けるため複製する。

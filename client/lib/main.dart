@@ -15,6 +15,7 @@ import 'src/realtime/realtime_client.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  registerNoticordFcmBackgroundHandler();
   final httpClient = http.Client();
   final store = SecureSessionStore(const FlutterSecureStorage());
   final browser = UrlLauncherBrowser();

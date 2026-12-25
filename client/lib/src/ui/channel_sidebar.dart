@@ -150,6 +150,7 @@ class ChannelSidebar extends StatelessWidget {
   Widget _badge(int count) {
     return Semantics(
       label: '未読 $count 件',
+      excludeSemantics: true,
       child: Container(
         margin: const EdgeInsets.only(left: 6),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),

@@ -108,7 +108,9 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(chat.messages.map((m) => m.id).toList(), ['1', '4']);
     expect(chat.messages.last.content, 'live message');
-    expect(notifier.shown.last.channelName, 'general');
+    // 開いているチャンネル宛ては通知を出さず、既読にして通知を閉じる。
+    expect(notifier.shown, hasLength(1));
+    expect(notifier.cancelledChannels, contains('c1'));
 
     events.add(
       RealtimeEvent(
@@ -120,7 +122,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(chat.messages.last.content, 'edited message');
     expect(chat.messages.last.editedAt, 1700000100);
-    expect(notifier.shown, hasLength(2));
+    expect(notifier.shown, hasLength(1));
 
     events.add(
       const RealtimeEvent(type: RealtimeEventType.delete, channelId: 'c1', deletedId: '4'),

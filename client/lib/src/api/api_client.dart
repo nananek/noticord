@@ -237,7 +237,7 @@ class ApiClient {
     await _requestJson(
       'POST',
       '/api/push/fcm/register',
-      body: {'token': token},
+      body: {'token': token, 'data_only': true},
     );
   }
 

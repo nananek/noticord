@@ -25,8 +25,13 @@ func (s *server) markChannelRead(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "channel not found"})
 		return
 	}
-	// 既読応答は端末側の取り消し依頼の成否に左右されない(送信は best-effort)。
+	s.dismissChannelNotifications(id)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// dismissChannelNotifications は表示中の FCM 通知を取り消すよう端末へ依頼する。
+// 応答は取り消し依頼の成否に左右されない(送信は best-effort)。
+func (s *server) dismissChannelNotifications(id string) {
 	notify.Sender{DB: s.db, FCM: s.fcm, Debug: s.cfg.Debug}.
 		DismissChannel(context.Background(), id)
-	w.WriteHeader(http.StatusNoContent)
 }

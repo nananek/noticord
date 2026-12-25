@@ -29,6 +29,20 @@ String? fcmChannelIdFromData(Map<String, dynamic> data) {
   return (channelId == null || channelId.isEmpty) ? null : channelId;
 }
 
+bool _backgroundHandlerRegistered = false;
+
+/// Registers the background isolate handler as early as possible so data-only
+/// messages that arrive before the first sign-in/UI fetch are not dropped.
+void registerNoticordFcmBackgroundHandler() {
+  if (_backgroundHandlerRegistered) return;
+  try {
+    FirebaseMessaging.onBackgroundMessage(noticordFcmBackgroundHandler);
+    _backgroundHandlerRegistered = true;
+  } catch (_) {
+    // Background delivery is best-effort; foreground/SSE still works.
+  }
+}
+
 /// FCM background isolate entrypoint. Server notifications are data-only so
 /// the app can show them through the shared local channel (and cancel them
 /// when a `dismiss` message arrives after the channel is read).
@@ -133,7 +147,6 @@ class FcmService extends ChangeNotifier {
 
   ApiClient? _api;
   String? _token;
-  bool _backgroundHandlerRegistered = false;
   StreamSubscription<String>? _tokenSub;
   StreamSubscription<RemoteMessage>? _messageSub;
   StreamSubscription<RemoteMessage>? _openedSub;
@@ -171,7 +184,7 @@ class FcmService extends ChangeNotifier {
     }
     if (!identical(_api, api)) return;
     _updateAvailable(true);
-    _registerBackgroundHandler();
+    registerNoticordFcmBackgroundHandler();
     final messaging = FirebaseMessaging.instance;
     try {
       final settings = await messaging.requestPermission();
@@ -274,7 +287,7 @@ class FcmService extends ChangeNotifier {
       }
       if (!identical(_api, api)) return false;
       _updateAvailable(true);
-      _registerBackgroundHandler();
+      registerNoticordFcmBackgroundHandler();
     }
     final messaging = FirebaseMessaging.instance;
     AuthorizationStatus permission;
@@ -340,16 +353,6 @@ class FcmService extends ChangeNotifier {
       } catch (_) {
         // The server also drops registrations with the device token.
       }
-    }
-  }
-
-  void _registerBackgroundHandler() {
-    if (_backgroundHandlerRegistered) return;
-    try {
-      FirebaseMessaging.onBackgroundMessage(noticordFcmBackgroundHandler);
-      _backgroundHandlerRegistered = true;
-    } catch (_) {
-      // Background delivery is best-effort; foreground/SSE still works.
     }
   }
 
