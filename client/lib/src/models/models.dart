@@ -193,7 +193,28 @@ class EmbedField {
   final String value;
 }
 
-/// One button inside a Discord-style action row.
+/// One option of a string select menu (component type 3).
+class ComponentOption {
+  const ComponentOption({
+    required this.label,
+    required this.value,
+    required this.description,
+  });
+
+  factory ComponentOption.fromJson(Map<String, dynamic> json) {
+    return ComponentOption(
+      label: _asString(json['label']),
+      value: _asString(json['value']),
+      description: _asString(json['description']),
+    );
+  }
+
+  final String label;
+  final String value;
+  final String description;
+}
+
+/// One button or string select inside a Discord-style action row.
 class ComponentItem {
   const ComponentItem({
     required this.type,
@@ -202,6 +223,10 @@ class ComponentItem {
     required this.customId,
     required this.url,
     required this.disabled,
+    this.placeholder = '',
+    this.minValues = 1,
+    this.maxValues = 1,
+    this.options = const [],
   });
 
   factory ComponentItem.fromJson(Map<String, dynamic> json) {
@@ -212,6 +237,17 @@ class ComponentItem {
       customId: _asString(json['custom_id']),
       url: _asString(json['url']),
       disabled: _asBool(json['disabled']),
+      placeholder: _asString(json['placeholder']),
+      minValues: json['min_values'] is num
+          ? (json['min_values'] as num).toInt()
+          : 1,
+      maxValues: json['max_values'] is num
+          ? (json['max_values'] as num).toInt()
+          : 1,
+      options: [
+        for (final o in _asList(json['options']))
+          if (o is Map) ComponentOption.fromJson(_asMap(o)),
+      ],
     );
   }
 
@@ -221,9 +257,15 @@ class ComponentItem {
   final String customId;
   final String url;
   final bool disabled;
+  final String placeholder;
+  final int minValues;
+  final int maxValues;
+  final List<ComponentOption> options;
 
   bool get isButton => type == 2;
+  bool get isSelect => type == 3;
   bool get isLinkButton => style == 5;
+  bool get isMultiSelect => maxValues > 1;
 }
 
 /// A component row (`type == 1` is an action row).

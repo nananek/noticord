@@ -405,9 +405,23 @@ func (o *Objects) MessageObject(m *db.Message) map[string]any {
 // InteractionMessage は interaction 対象メッセージを含む INTERACTION_CREATE 用の
 // ペイロードを組み立てる。
 func (o *Objects) InteractionPayload(i db.Interaction, token string, msg *db.Message) map[string]any {
+	componentType := i.ComponentType
+	if componentType == 0 {
+		componentType = 2
+	}
 	data := map[string]any{
 		"custom_id":      i.CustomID,
-		"component_type": 2,
+		"component_type": componentType,
+	}
+	if componentType == 3 {
+		values := []string{}
+		if i.Values != "" {
+			_ = json.Unmarshal([]byte(i.Values), &values)
+		}
+		if values == nil {
+			values = []string{}
+		}
+		data["values"] = values
 	}
 	payload := map[string]any{
 		"id":             i.ID,

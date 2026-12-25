@@ -61,10 +61,14 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Future<void> _handleInteract(String messageId, String customId) async {
+  Future<void> _handleInteract(
+    String messageId,
+    String customId,
+    List<String> values,
+  ) async {
     final chat = widget.controller.chat;
     if (chat == null) return;
-    final error = await chat.interact(messageId, customId);
+    final error = await chat.interact(messageId, customId, values);
     if (error == null || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
   }

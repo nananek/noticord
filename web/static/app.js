@@ -223,6 +223,8 @@ const I18N = {
     'security.device_revoke_failed': 'Could not revoke the device',
     'msg.bot_disconnected': 'Bot is not connected',
     'msg.interact_failed': 'Could not send the interaction',
+    'component.select_placeholder': 'Select an option',
+    'component.select_submit': 'Send',
     'modal.submit': 'Submit',
     'msg.modal_required': 'Please fill in the required fields',
     'msg.modal_failed': 'Could not submit the form',
@@ -448,6 +450,8 @@ const I18N = {
     'security.device_revoke_failed': '端末を失効できませんでした',
     'msg.bot_disconnected': 'Bot が接続していません',
     'msg.interact_failed': '操作を送信できませんでした',
+    'component.select_placeholder': '選択してください',
+    'component.select_submit': '送信',
     'modal.submit': '送信',
     'msg.modal_required': '必須項目を入力してください',
     'msg.modal_failed': '送信できませんでした',
@@ -2485,26 +2489,80 @@ function renderMessage(m) {
   row.querySelectorAll('.component-btn[data-custom-id]').forEach((btn) => {
     btn.onclick = async () => {
       const customId = btn.getAttribute('data-custom-id');
-      if (!customId) return;
+      if (!customId || btn.disabled) return;
       btn.disabled = true;
       try {
-        const res = await api('/api/messages/' + m.id + '/interact', {
-          method: 'POST', body: JSON.stringify({ custom_id: customId }),
-        });
-        if (!res.ok) {
-          let body = {};
-          try { body = await res.json(); } catch (_) {}
-          if (res.status === 503 && body.error === 'bot_not_connected') toast(tr('msg.bot_disconnected'));
-          else toast(tr('msg.interact_failed'));
-        }
-      } catch (_) {
-        toast(tr('msg.interact_failed'));
+        await sendComponentInteraction(m.id, customId);
       } finally {
         if (btn.isConnected) btn.disabled = false;
       }
     };
   });
+  row.querySelectorAll('.component-select[data-custom-id]').forEach((sel) => {
+    const customId = sel.getAttribute('data-custom-id');
+    if (!customId) return;
+    const wrap = sel.closest('.component-select-wrap');
+    const submitBtn = wrap ? wrap.querySelector('.component-select-submit') : null;
+    const selectedValues = () => Array.from(sel.selectedOptions || [])
+      .map((o) => o.value)
+      .filter((v) => v !== '');
+    if (sel.multiple) {
+      const minValues = Math.max(1, parseInt(sel.dataset.minValues || '1', 10) || 1);
+      const maxValues = parseInt(sel.dataset.maxValues || '1', 10) || 1;
+      const updateSubmit = () => {
+        if (!submitBtn) return;
+        const count = selectedValues().length;
+        submitBtn.disabled = sel.disabled || count < minValues || count > maxValues;
+      };
+      sel.addEventListener('change', updateSubmit);
+      updateSubmit();
+      if (submitBtn) {
+        submitBtn.addEventListener('click', async () => {
+          if (submitBtn.disabled || sel.disabled) return;
+          const values = selectedValues();
+          if (!values.length) return;
+          sel.disabled = true;
+          submitBtn.disabled = true;
+          const ok = await sendComponentInteraction(m.id, customId, values);
+          // 成功時はメッセージが更新されるまで無効のままにして二重送信を防ぐ。
+          if (!ok && sel.isConnected) {
+            sel.disabled = false;
+            updateSubmit();
+          }
+        });
+      }
+    } else {
+      sel.addEventListener('change', async () => {
+        const values = sel.value === '' ? [] : [sel.value];
+        if (!values.length || sel.disabled) return;
+        sel.disabled = true;
+        const ok = await sendComponentInteraction(m.id, customId, values);
+        if (!ok && sel.isConnected) sel.disabled = false;
+      });
+    }
+  });
   return row;
+}
+
+async function sendComponentInteraction(messageId, customId, values) {
+  try {
+    const payload = { custom_id: customId };
+    if (Array.isArray(values) && values.length) payload.values = values;
+    const res = await api('/api/messages/' + messageId + '/interact', {
+      method: 'POST', body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      let body = {};
+      try { body = await res.json(); } catch (_) {}
+      if (res.status === 503 && body.error === 'bot_not_connected') toast(tr('msg.bot_disconnected'));
+      else toast(tr('msg.interact_failed'));
+      return false;
+    }
+    return true;
+  } catch (_) {
+    toast(tr('msg.interact_failed'));
+    return false;
+  }
 }
 
 function parseComponents(raw) {
@@ -2525,8 +2583,35 @@ function renderComponents(m) {
     const btns = row.components.map((c) => {
       if (!c || typeof c !== 'object') return '';
       if (c.type === 3) {
-        // String Select は表示だけの簡易フォールバック(実際の送信は未対応)。
-        return '';
+        const cid = typeof c.custom_id === 'string' ? c.custom_id : '';
+        if (!cid) return '';
+        const options = Array.isArray(c.options) ? c.options.filter((o) =>
+          o && typeof o === 'object' && typeof o.value === 'string' && o.value !== '') : [];
+        if (!options.length) return '';
+        const placeholderRaw = typeof c.placeholder === 'string' && c.placeholder
+          ? c.placeholder : tr('component.select_placeholder');
+        const placeholder = escapeHtml(placeholderRaw);
+        const minValues = Number.isInteger(c.min_values) ? c.min_values : 1;
+        const maxValues = Number.isInteger(c.max_values) ? c.max_values : 1;
+        const multiple = maxValues > 1;
+        const disabled = c.disabled ? ' disabled' : '';
+        const optsHtml = options.map((o) => {
+          const value = o.value;
+          const labelRaw = typeof o.label === 'string' && o.label ? o.label : value;
+          const descRaw = typeof o.description === 'string' && o.description ? o.description : '';
+          const text = escapeHtml(labelRaw) + (descRaw ? ` — ${escapeHtml(descRaw)}` : '');
+          return `<option value="${escapeAttr(value)}">${text}</option>`;
+        }).join('');
+        const placeholderOpt = multiple ? '' : `<option value="" disabled selected>${placeholder}</option>`;
+        const label = multiple ? `<div class="component-select-placeholder">${placeholder}</div>` : '';
+        const submit = multiple
+          ? `<button type="button" class="component-btn primary component-select-submit"${disabled}>${escapeHtml(tr('component.select_submit'))}</button>`
+          : '';
+        return `<div class="component-select-wrap" data-select-wrap="${escapeAttr(cid)}">${label}`
+          + `<select class="component-select" data-custom-id="${escapeAttr(cid)}" `
+          + `data-min-values="${minValues}" data-max-values="${maxValues}" `
+          + `aria-label="${escapeAttr(placeholderRaw)}"${multiple ? ' multiple' : ''}${disabled}>`
+          + `${placeholderOpt}${optsHtml}</select>${submit}</div>`;
       }
       if (c.type !== 2) return '';
       const label = escapeHtml(c.label || 'Button');

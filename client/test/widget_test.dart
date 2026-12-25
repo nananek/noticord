@@ -73,15 +73,17 @@ void main() {
     });
     String? interactedMessage;
     String? interactedCustomId;
+    List<String>? interactedValues;
 
     await tester.pumpWidget(MaterialApp(
       theme: buildNoticordTheme(),
       home: Scaffold(
         body: MessageTile(
           message: message,
-          onInteract: (messageId, customId) async {
+          onInteract: (messageId, customId, values) async {
             interactedMessage = messageId;
             interactedCustomId = customId;
+            interactedValues = values;
           },
           onOpenUrl: (_) async {},
         ),
@@ -98,6 +100,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(interactedMessage, '1');
     expect(interactedCustomId, 'ack:1');
+    expect(interactedValues, isEmpty);
   });
 
   testWidgets('ChannelSidebar renders groups, unread badges and selected channel', (tester) async {
