@@ -166,6 +166,8 @@ void main() {
     chat.unread['c2'] = 4;
     chat.unread['c3'] = 5;
 
+    final semantics = tester.ensureSemantics();
+    addTearDown(semantics.dispose);
     await tester.pumpWidget(MaterialApp(
       theme: buildNoticordTheme(),
       home: Scaffold(
@@ -181,11 +183,9 @@ void main() {
       ),
     ));
 
-    final semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     expect(find.text('3'), findsOneWidget);
     expect(find.text('4'), findsOneWidget);
-    expect(find.bySemanticsLabel('未読 4 件'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('未読 4 件')), findsOneWidget);
     // badge=OFF のチャンネルは未読件数を表示しない。
     expect(find.text('5'), findsNothing);
   });

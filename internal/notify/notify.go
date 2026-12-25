@@ -101,8 +101,8 @@ func (s Sender) fanoutFCM(n push.Notification) {
 	if len(regs) == 0 {
 		return
 	}
-	gen := int64(0)
-	if n.ChannelID != "" {
+	gen := n.ReadGeneration
+	if n.ChannelID != "" && !n.ReadGenerationSet {
 		if gen, err = db.GetChannelReadGeneration(s.DB, n.ChannelID); err != nil {
 			log.Printf("get channel read generation: %v", err)
 			return
@@ -170,7 +170,13 @@ func (s Sender) fanoutFCM(n push.Notification) {
 			}
 		}
 		if len(dismiss) > 0 && n.ChannelID != "" {
-			s.sendDismiss(context.Background(), n.ChannelID, dismiss)
+			failed := s.sendDismiss(context.Background(), n.ChannelID, dismiss)
+			for _, reg := range failed {
+				// 取り消しにも失敗した端末は管理行を残し、次の既読で再試行する。
+				if err := db.UpsertActiveNotification(s.DB, reg.DeviceTokenID, n.ChannelID, time.Now()); err != nil {
+					log.Printf("record active notification for retry: %v", err)
+				}
+			}
 		}
 	}
 	if len(legacyTokens) > 0 {
@@ -226,12 +232,14 @@ func (s Sender) DismissChannel(ctx context.Context, channelID string) {
 	if len(regs) == 0 {
 		return
 	}
-	s.sendDismiss(ctx, channelID, regs)
+	// 失敗した端末の管理行は残るため、次の既読で再試行できる。
+	_ = s.sendDismiss(ctx, channelID, regs)
 }
 
-func (s Sender) sendDismiss(ctx context.Context, channelID string, regs []db.FCMToken) {
+// sendDismiss は端末群へ取り消しを送り、失敗して再試行が必要な端末を返す。
+func (s Sender) sendDismiss(ctx context.Context, channelID string, regs []db.FCMToken) []db.FCMToken {
 	if s.FCM == nil || len(regs) == 0 {
-		return
+		return nil
 	}
 	tokens := make([]string, 0, len(regs))
 	byToken := make(map[string]db.FCMToken, len(regs))
@@ -245,6 +253,7 @@ func (s Sender) sendDismiss(ctx context.Context, channelID string, regs []db.FCM
 		"channel_id": channelID,
 		"url":        "/?c=" + channelID,
 	}
+	var failed []db.FCMToken
 	for _, res := range s.FCM.Send(ctx, tokens, fcm.Message{
 		DataOnly:    true,
 		Data:        data,
@@ -258,6 +267,9 @@ func (s Sender) sendDismiss(ctx context.Context, channelID string, regs []db.FCM
 		}
 		if res.Err != nil {
 			log.Printf("fcm dismiss error: %v", res.Err)
+			if reg, ok := byToken[res.Token]; ok {
+				failed = append(failed, reg)
+			}
 			continue
 		}
 		s.debugf("fcm dismissed status=%d", res.Status)
@@ -267,4 +279,5 @@ func (s Sender) sendDismiss(ctx context.Context, channelID string, regs []db.FCM
 			}
 		}
 	}
+	return failed
 }

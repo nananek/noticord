@@ -372,6 +372,17 @@ func (h *Handler) deliver(w http.ResponseWriter, r *http.Request, t *db.Token, p
 		_ = db.PruneMessages(h.DB, h.KeepMessages)
 	}
 
+	// SSE 配信より前に既読世代を取得する。配信直後に画面が既読にしても、
+	// 送信完了時に世代が変わったことを検出して通知を取り消せるようにする。
+	readGen, readGenSet := int64(0), false
+	if chNotify {
+		if g, err := db.GetChannelReadGeneration(h.DB, t.ChannelID); err != nil {
+			log.Printf("get channel read generation: %v", err)
+		} else {
+			readGen, readGenSet = g, true
+		}
+	}
+
 	// 開いている画面へリアルタイム配信する(SSE)。履歴は DB が持つので失敗は許容。
 	if h.Broker != nil {
 		h.Broker.Publish(broker.Event{Type: "message", ChannelID: t.ChannelID, Data: msg})
@@ -388,11 +399,13 @@ func (h *Handler) deliver(w http.ResponseWriter, r *http.Request, t *db.Token, p
 	if chNotify {
 		// 通知クリックで該当チャンネルを開けるよう URL にチャンネル ID を載せる。
 		notify.Sender{DB: h.DB, FCM: h.FCM, Debug: h.Debug}.Send(push.Notification{
-			Title:     notifTitle,
-			Body:      body,
-			URL:       "/?c=" + t.ChannelID,
-			Tag:       "noticord-" + t.ChannelID,
-			ChannelID: t.ChannelID,
+			Title:             notifTitle,
+			Body:              body,
+			URL:               "/?c=" + t.ChannelID,
+			Tag:               "noticord-" + t.ChannelID,
+			ChannelID:         t.ChannelID,
+			ReadGeneration:    readGen,
+			ReadGenerationSet: readGenSet,
 		})
 	} else {
 		h.debugf("channel #%s is muted, skip push", chName)

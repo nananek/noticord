@@ -143,6 +143,10 @@ class ChatController extends ChangeNotifier {
     if (notifier == null || _tapSub != null) return;
     _tapSub = notifier.channelTaps.listen((channelId) {
       if (_disposed || _stopped) return;
+      if (channelId == 'noticord-test') {
+        unawaited(resumeEvents());
+        return;
+      }
       final target = _channelById(channelId);
       if (target != null) unawaited(selectChannel(target));
     });

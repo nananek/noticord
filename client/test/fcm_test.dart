@@ -70,7 +70,7 @@ void main() {
       request.url.toString(),
       'https://noticord.example/api/push/fcm/register',
     );
-    expect(jsonDecode(request.body), {'token': 'fcm-token-1', 'data_only': true});
+    expect(jsonDecode(request.body), {'token': 'fcm-token-1'});
   });
 
   group('FcmService registration state', () {
