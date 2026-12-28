@@ -271,6 +271,7 @@ func hasColumn(d *sql.DB, table, col string) (bool, error) {
 func migrate(d *sql.DB) error {
 	// 旧DB向けの欠落列追加(新規DBでは schema が既に持つので no-op)。
 	readAtAdded := false
+	awaitingAdded := false
 	for _, m := range []struct{ table, col, ddl string }{
 		{"tokens", "channel_id", "ALTER TABLE tokens ADD COLUMN channel_id TEXT"},
 		{"messages", "channel_id", "ALTER TABLE messages ADD COLUMN channel_id TEXT"},
@@ -306,13 +307,17 @@ func migrate(d *sql.DB) error {
 			if m.table == "messages" && m.col == "read_at" {
 				readAtAdded = true
 			}
+			if m.table == "messages" && m.col == "awaiting" {
+				awaitingAdded = true
+			}
 		}
 	}
-	// 旧DBの既存メッセージはアップグレード直後に未読扱いにならないよう既読にする。
-	if readAtAdded {
-		if _, err := d.Exec("UPDATE messages SET read_at=created_at WHERE read_at=0"); err != nil {
-			return err
-		}
+	// 旧DBの token_id NULL は未読判定・一括削除の述語と揃えるため '' に正規化する。
+	if _, err := d.Exec("UPDATE messages SET token_id='' WHERE token_id IS NULL"); err != nil {
+		return err
+	}
+	if err := migrateMessageReadAt(d, readAtAdded, awaitingAdded); err != nil {
+		return err
 	}
 	if err := migrateAttachmentPublicIDs(d); err != nil {
 		return err
@@ -344,6 +349,178 @@ func migrate(d *sql.DB) error {
 		return err
 	}
 	if _, err := d.Exec("UPDATE messages SET channel_id=? WHERE channel_id IS NULL OR channel_id=''", def); err != nil {
+		return err
+	}
+	return nil
+}
+
+// messagesReadAtMigrationKey は既読時刻 backfill の完了を記録する config のキー。
+// 列の有無ではなくこのマーカーで管理し、途中終了後の再起動でも一度だけ実行する。
+const messagesReadAtMigrationKey = "messages_read_at_migrated"
+
+func columnIndex(d interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, table, col string) (int, error) {
+	rows, err := d.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
+	if err != nil {
+		return -1, err
+	}
+	defer rows.Close()
+	i := 0
+	for rows.Next() {
+		var (
+			cid       int
+			name      string
+			ctype     string
+			notnull   int
+			dfltValue any
+			pk        int
+		)
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dfltValue, &pk); err != nil {
+			return -1, err
+		}
+		if name == col {
+			return i, nil
+		}
+		i++
+	}
+	if err := rows.Err(); err != nil {
+		return -1, err
+	}
+	return -1, nil
+}
+
+// migrateMessageReadAt は未読管理導入前の既存メッセージを既読(read_at=created_at)へ
+// 移行する。config の永続マーカーで完了を管理し、backfill とマーカー書き込みを
+// 同じトランザクションで行うため、途中終了しても次回の Open で安全に再実行できる。
+//
+// read_at 列が既に存在する「部分移行」DBでは、旧行も新着の未読通知も read_at=0 に
+// 見えるため、列の追加状況・channel_reads の既読時刻・旧 backfill の痕跡から
+// 旧行を特定する。特定できない行は新着未読を誤って既読にしない側に倒す。
+func migrateMessageReadAt(d *sql.DB, readAtAdded, awaitingAdded bool) error {
+	done, err := GetConfig(d, messagesReadAtMigrationKey)
+	if err != nil {
+		return err
+	}
+	if done != "" {
+		return nil
+	}
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	rollback := func(err error) error {
+		_ = tx.Rollback()
+		return err
+	}
+
+	backfillAll := func() error {
+		_, err := tx.Exec("UPDATE messages SET read_at=created_at WHERE read_at=0")
+		return err
+	}
+
+	switch {
+	case readAtAdded || awaitingAdded:
+		// read_at を今回追加した、または awaiting が無かった(旧 #78 の ALTER 途中で
+		// 止まった状態)。後者では awaiting 列を要求する新コードの INSERT が走って
+		// いないため、既存行はすべて未読管理導入前の行とみなせる。
+		if err := backfillAll(); err != nil {
+			return rollback(err)
+		}
+	default:
+		// 両列が既に存在する。旧 #78 の backfill が成功した DB には
+		// read_at=created_at (>0) の旧行が残っているので、再 backfill しない。
+		var priorBackfill int
+		if err := tx.QueryRow(
+			"SELECT COUNT(*) FROM messages WHERE read_at > 0 AND read_at = created_at",
+		).Scan(&priorBackfill); err != nil {
+			return rollback(err)
+		}
+		if priorBackfill > 0 {
+			break
+		}
+
+		// 未読管理導入後の schema で作られた DB は edited_at, read_at, awaiting,
+		// created_at がこの順で連結している。ALTER で列を足した旧 DB とは並びが
+		// 異なるため、read_at=0 の行はすべて新しい未読として扱う。
+		editedPos, err := columnIndex(tx, "messages", "edited_at")
+		if err != nil {
+			return rollback(err)
+		}
+		readPos, err := columnIndex(tx, "messages", "read_at")
+		if err != nil {
+			return rollback(err)
+		}
+		awaitingPos, err := columnIndex(tx, "messages", "awaiting")
+		if err != nil {
+			return rollback(err)
+		}
+		createdPos, err := columnIndex(tx, "messages", "created_at")
+		if err != nil {
+			return rollback(err)
+		}
+		if editedPos >= 0 && editedPos+1 == readPos && readPos+1 == awaitingPos && awaitingPos+1 == createdPos {
+			// 実際にアプリが作った新スキーマ DB には bot 識別子が初期化されている。
+			// 素のテスト用 DB など初期化前なら部分移行として下の回復処理へ進む。
+			var botKeys int
+			if err := tx.QueryRow(
+				"SELECT COUNT(*) FROM config WHERE key IN ('bot_application_id','bot_user_id')",
+			).Scan(&botKeys); err != nil {
+				return rollback(err)
+			}
+			if botKeys > 0 {
+				break
+			}
+		}
+
+		// 既読時刻の記録が無いチャンネルは境界が引けない。DB 全体に新しいメール
+		// ボックス機能の痕跡(read_at>0 / awaiting=1)が一切無ければ、未読管理導入前
+		// から一度も新機能が動いていない部分移行 DB と判断して残りを既読にする。
+		// 痕跡がある場合は新着未読を守るため、境界の無い行は read_at=0 のまま残す。
+		var evidence int
+		if err := tx.QueryRow(
+			"SELECT COUNT(*) FROM messages WHERE read_at > 0 OR awaiting = 1",
+		).Scan(&evidence); err != nil {
+			return rollback(err)
+		}
+
+		// ALTER で列が末尾に追加された旧スキーマの部分移行状態。
+		// channel_reads.updated_at 以前のメッセージは最後にチャンネルを開いた時点で
+		// 既に見えていた旧行なので既読にする。それより新しい行は新着未読の可能性が
+		// あるため触らない。
+		if _, err := tx.Exec(`
+			UPDATE messages SET read_at=created_at
+			WHERE read_at=0
+			  AND EXISTS (
+			    SELECT 1 FROM channel_reads cr
+			    WHERE cr.channel_id = messages.channel_id
+			      AND cr.updated_at > 0
+			      AND messages.created_at <= cr.updated_at
+			  )`); err != nil {
+			return rollback(err)
+		}
+
+		if evidence == 0 {
+			if _, err := tx.Exec(`
+				UPDATE messages SET read_at=created_at
+				WHERE read_at=0
+				  AND NOT EXISTS (
+				    SELECT 1 FROM channel_reads cr
+				    WHERE cr.channel_id = messages.channel_id
+				      AND cr.updated_at > 0
+				  )`); err != nil {
+				return rollback(err)
+			}
+		}
+	}
+
+	if _, err := tx.Exec(
+		"INSERT INTO config(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+		messagesReadAtMigrationKey, "1",
+	); err != nil {
+		return rollback(err)
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	return nil
@@ -599,13 +776,16 @@ func scanChannel(s interface{ Scan(...any) error }, withStats bool) (Channel, er
 
 const channelCols = "id,name,topic,position,COALESCE(group_id,''),notify,sound,badge,created_at"
 
+// unreadMessagePredicate は「未読」の定義。scanMessage の m.Unread と揃える。
+const unreadMessagePredicate = "COALESCE(token_id,'') <> '' AND COALESCE(read_at,0) = 0"
+
 // ListChannels は各チャンネルの webhook 数・最終メッセージ時刻・未読/未対応件数を集計して返す。
 func ListChannels(d *sql.DB) ([]Channel, error) {
 	rows, err := d.Query(`
 		SELECT c.id, c.name, c.topic, c.position, COALESCE(c.group_id,''), c.notify, c.sound, c.badge, c.created_at,
 		       (SELECT COUNT(*) FROM tokens t WHERE t.channel_id = c.id),
 		       COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.channel_id = c.id), 0),
-		       (SELECT COUNT(*) FROM messages m WHERE m.channel_id = c.id AND COALESCE(m.token_id,'') <> '' AND m.read_at = 0),
+		       (SELECT COUNT(*) FROM messages m WHERE m.channel_id = c.id AND COALESCE(m.token_id,'') <> '' AND COALESCE(m.read_at,0) = 0),
 		       (SELECT COUNT(*) FROM messages m WHERE m.channel_id = c.id AND m.awaiting = 1)
 		FROM channels c
 		ORDER BY c.position, c.created_at`)
@@ -1328,9 +1508,13 @@ func MarkMessageUnread(d *sql.DB, id int64) error {
 }
 
 // DeleteReadMessagesByChannel は「既読で未対応でない」メッセージだけを物理削除する。
+// 既読の判定は未読の定義(unreadMessagePredicate)の否定に揃え、Bot 投稿や
+// token_id が空の旧行も未読扱いされていなければ削除対象にする。
 // 添付は FK cascade で消える。削除件数を返す。
 func DeleteReadMessagesByChannel(d *sql.DB, channelID string) (int64, error) {
-	res, err := d.Exec("DELETE FROM messages WHERE channel_id=? AND read_at > 0 AND awaiting = 0", channelID)
+	res, err := d.Exec(
+		"DELETE FROM messages WHERE channel_id=? AND COALESCE(awaiting,0) = 0 AND NOT ("+unreadMessagePredicate+")",
+		channelID)
 	if err != nil {
 		return 0, err
 	}
