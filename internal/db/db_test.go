@@ -473,3 +473,302 @@ func TestMarkMessageUnreadIsIdempotent(t *testing.T) {
 		t.Fatalf("message after unread = %+v", m)
 	}
 }
+
+func TestOpenArchivesLegacyNotificationsAfterMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-archive.db")
+	legacy, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := legacy.Exec(`
+CREATE TABLE messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token_id TEXT,
+  channel_id TEXT,
+  username TEXT NOT NULL DEFAULT '',
+  avatar TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL DEFAULT '',
+  embeds TEXT NOT NULL DEFAULT '',
+  raw TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+INSERT INTO messages(id,token_id,channel_id,username,embeds,raw,content,created_at) VALUES
+  (1,'wh','legacy-ch','webhook','[]','{}','webhook',100),
+  (2,'','legacy-ch','bot','[]','{}','bot-empty',200),
+  (3,NULL,'legacy-ch','old-bot','[]','{}','bot-null',300);
+`); err != nil {
+		legacy.Close()
+		t.Fatal(err)
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+
+	for id, want := range map[int64]int64{1: 100, 2: 200, 3: 300} {
+		m, err := GetMessage(d, id)
+		if err != nil || m == nil {
+			t.Fatalf("legacy message %d = %#v, %v", id, m, err)
+		}
+		if m.ReadAt != want {
+			t.Fatalf("legacy message %d read_at = %d, want %d", id, m.ReadAt, want)
+		}
+		if m.Unread {
+			t.Fatalf("legacy message %d must not be unread", id)
+		}
+	}
+	nullBot, err := GetMessage(d, 3)
+	if err != nil || nullBot == nil || nullBot.TokenID != "" {
+		t.Fatalf("NULL token_id was not normalized: %#v, %v", nullBot, err)
+	}
+	var nullTokenIDs int
+	if err := d.QueryRow("SELECT COUNT(*) FROM messages WHERE token_id IS NULL").Scan(&nullTokenIDs); err != nil {
+		t.Fatal(err)
+	}
+	if nullTokenIDs != 0 {
+		t.Fatalf("messages with NULL token_id after migration = %d, want 0", nullTokenIDs)
+	}
+
+	unreadID, err := AddMessage(d, Message{TokenID: "wh", ChannelID: "legacy-ch", Username: "new", Content: "unread", CreatedAt: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitingID, err := AddMessage(d, Message{
+		AuthorID: "bot", ChannelID: "legacy-ch", Username: "bot", Content: "question",
+		Components: `[{"type":1,"components":[{"type":2,"custom_id":"ok","label":"OK"}]}]`,
+		CreatedAt:  1001,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := DeleteReadMessagesByChannel(d, "legacy-ch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 3 {
+		t.Fatalf("deleted = %d, want 3 (legacy webhook/bot/NULL only)", n)
+	}
+	for _, id := range []int64{1, 2, 3} {
+		if m, _ := GetMessage(d, id); m != nil {
+			t.Fatalf("legacy message %d survived archive: %#v", id, m)
+		}
+	}
+	if m, _ := GetMessage(d, unreadID); m == nil || !m.Unread {
+		t.Fatalf("new unread message was removed or changed: %#v", m)
+	}
+	if m, _ := GetMessage(d, awaitingID); m == nil || !m.Awaiting {
+		t.Fatalf("awaiting message was removed or changed: %#v", m)
+	}
+}
+
+func TestOpenRecoversPartialReadAtMigration(t *testing.T) {
+	t.Run("read_at exists without awaiting or marker", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "partial-read-at.db")
+		legacy, err := sql.Open("sqlite", "file:"+path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := legacy.Exec(`
+CREATE TABLE messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token_id TEXT,
+  channel_id TEXT,
+  username TEXT NOT NULL DEFAULT '',
+  avatar TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL DEFAULT '',
+  embeds TEXT NOT NULL DEFAULT '',
+  raw TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+ALTER TABLE messages ADD COLUMN read_at INTEGER NOT NULL DEFAULT 0;
+INSERT INTO messages(id,token_id,channel_id,username,embeds,raw,content,created_at,read_at) VALUES
+  (1,'wh','ch','webhook','[]','{}','old',123,0),
+  (2,NULL,'ch','bot','[]','{}','old-bot',124,0);
+`); err != nil {
+			legacy.Close()
+			t.Fatal(err)
+		}
+		legacy.Close()
+
+		d, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for id, want := range map[int64]int64{1: 123, 2: 124} {
+			m, err := GetMessage(d, id)
+			if err != nil || m == nil {
+				t.Fatalf("partial message %d = %#v, %v", id, m, err)
+			}
+			if m.ReadAt != want {
+				t.Fatalf("partial message %d read_at = %d, want %d", id, m.ReadAt, want)
+			}
+		}
+		marker, err := GetConfig(d, messagesReadAtMigrationKey)
+		if err != nil || marker == "" {
+			t.Fatalf("migration marker = %q, %v", marker, err)
+		}
+
+		// マーカー後は再起動しても新着未読を既読に戻さない。
+		newID, err := AddMessage(d, Message{TokenID: "wh", ChannelID: "ch", Content: "new", CreatedAt: 500})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Close(); err != nil {
+			t.Fatal(err)
+		}
+		d, err = Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		m, err := GetMessage(d, newID)
+		if err != nil || m == nil || m.ReadAt != 0 || !m.Unread {
+			t.Fatalf("new unread after migration = %#v, %v", m, err)
+		}
+	})
+
+	t.Run("both columns exist and marker absent preserves all rows", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "both-columns.db")
+		legacy, err := sql.Open("sqlite", "file:"+path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := legacy.Exec(`
+CREATE TABLE messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token_id TEXT,
+  channel_id TEXT,
+  username TEXT NOT NULL DEFAULT '',
+  avatar TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL DEFAULT '',
+  embeds TEXT NOT NULL DEFAULT '',
+  raw TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+ALTER TABLE messages ADD COLUMN read_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE messages ADD COLUMN awaiting INTEGER NOT NULL DEFAULT 0;
+INSERT INTO messages(id,token_id,channel_id,username,embeds,raw,content,created_at,read_at,awaiting) VALUES
+  (1,'wh','ch','webhook','[]','{}','new-unread',300,0,0),
+  (2,'','ch','bot','[]','{}','new-bot',301,0,0),
+  (3,'','ch','bot','[]','{}','new-awaiting',302,0,1);
+`); err != nil {
+			legacy.Close()
+			t.Fatal(err)
+		}
+		legacy.Close()
+
+		d, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		marker, err := GetConfig(d, messagesReadAtMigrationKey)
+		if err != nil || marker == "" {
+			t.Fatalf("migration marker = %q, %v", marker, err)
+		}
+		for _, id := range []int64{1, 2, 3} {
+			m, err := GetMessage(d, id)
+			if err != nil || m == nil {
+				t.Fatalf("message %d = %#v, %v", id, m, err)
+			}
+			if m.ReadAt != 0 {
+				t.Fatalf("message %d read_at changed to %d", id, m.ReadAt)
+			}
+		}
+		unread, _ := GetMessage(d, 1)
+		if unread == nil || !unread.Unread {
+			t.Fatalf("new unread changed: %#v", unread)
+		}
+
+		// Bot 投稿は未読でなく awaiting=0 なら一括削除の対象、未対応と未読は残る。
+		n, err := DeleteReadMessagesByChannel(d, "ch")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n != 1 {
+			t.Fatalf("deleted = %d, want 1", n)
+		}
+		if m, _ := GetMessage(d, 2); m != nil {
+			t.Fatal("bot post was not archived")
+		}
+		if m, _ := GetMessage(d, 1); m == nil || m.ReadAt != 0 || !m.Unread {
+			t.Fatalf("unread message was removed or changed: %#v", m)
+		}
+		if m, _ := GetMessage(d, 3); m == nil || !m.Awaiting || m.ReadAt != 0 {
+			t.Fatalf("awaiting message was removed or changed: %#v", m)
+		}
+
+		if err := d.Close(); err != nil {
+			t.Fatal(err)
+		}
+		d, err = Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer d.Close()
+		again, err := GetMessage(d, 1)
+		if err != nil || again == nil || again.ReadAt != 0 || !again.Unread {
+			t.Fatalf("unread message after reopen = %#v, %v", again, err)
+		}
+		marker2, err := GetConfig(d, messagesReadAtMigrationKey)
+		if err != nil || marker2 != marker {
+			t.Fatalf("marker changed across reopen: %q -> %q, err=%v", marker, marker2, err)
+		}
+	})
+}
+
+func TestDeleteReadMessagesByChannelArchivesBotPosts(t *testing.T) {
+	d, err := Open(filepath.Join(t.TempDir(), "archive-bot.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ch, err := CreateChannel(d, "bots", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plainBotID, err := AddMessage(d, Message{AuthorID: "bot", ChannelID: ch.ID, Username: "bot", Content: "plain", Components: `[]`, CreatedAt: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitingID, err := AddMessage(d, Message{
+		AuthorID: "bot", ChannelID: ch.ID, Username: "bot", Content: "question",
+		Components: `[{"type":1,"components":[{"type":2,"custom_id":"ok","label":"OK"}]}]`,
+		CreatedAt:  101,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unreadID, err := AddMessage(d, Message{TokenID: "wh", ChannelID: ch.ID, Username: "webhook", Content: "unread", CreatedAt: 102})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plainBot, _ := GetMessage(d, plainBotID)
+	if plainBot == nil || plainBot.Unread || plainBot.Awaiting || plainBot.ReadAt != 0 {
+		t.Fatalf("plain bot message = %#v", plainBot)
+	}
+
+	n, err := DeleteReadMessagesByChannel(d, ch.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("deleted = %d, want 1 (plain bot post only)", n)
+	}
+	if m, _ := GetMessage(d, plainBotID); m != nil {
+		t.Fatal("plain bot post was not archived")
+	}
+	if m, _ := GetMessage(d, awaitingID); m == nil || !m.Awaiting {
+		t.Fatal("awaiting bot post was archived")
+	}
+	if m, _ := GetMessage(d, unreadID); m == nil || !m.Unread {
+		t.Fatal("unread webhook message was archived")
+	}
+}

@@ -271,6 +271,7 @@ func hasColumn(d *sql.DB, table, col string) (bool, error) {
 func migrate(d *sql.DB) error {
 	// 旧DB向けの欠落列追加(新規DBでは schema が既に持つので no-op)。
 	readAtAdded := false
+	awaitingAdded := false
 	for _, m := range []struct{ table, col, ddl string }{
 		{"tokens", "channel_id", "ALTER TABLE tokens ADD COLUMN channel_id TEXT"},
 		{"messages", "channel_id", "ALTER TABLE messages ADD COLUMN channel_id TEXT"},
@@ -306,13 +307,17 @@ func migrate(d *sql.DB) error {
 			if m.table == "messages" && m.col == "read_at" {
 				readAtAdded = true
 			}
+			if m.table == "messages" && m.col == "awaiting" {
+				awaitingAdded = true
+			}
 		}
 	}
-	// 旧DBの既存メッセージはアップグレード直後に未読扱いにならないよう既読にする。
-	if readAtAdded {
-		if _, err := d.Exec("UPDATE messages SET read_at=created_at WHERE read_at=0"); err != nil {
-			return err
-		}
+	// 旧DBの token_id NULL は未読判定・一括削除の述語と揃えるため '' に正規化する。
+	if _, err := d.Exec("UPDATE messages SET token_id='' WHERE token_id IS NULL"); err != nil {
+		return err
+	}
+	if err := migrateMessageReadAt(d, readAtAdded, awaitingAdded); err != nil {
+		return err
 	}
 	if err := migrateAttachmentPublicIDs(d); err != nil {
 		return err
@@ -344,6 +349,56 @@ func migrate(d *sql.DB) error {
 		return err
 	}
 	if _, err := d.Exec("UPDATE messages SET channel_id=? WHERE channel_id IS NULL OR channel_id=''", def); err != nil {
+		return err
+	}
+	return nil
+}
+
+// messagesReadAtMigrationKey は既読時刻 backfill の完了を記録する config のキー。
+// 列の有無ではなくこのマーカーで管理し、途中終了後の再起動でも一度だけ実行する。
+const messagesReadAtMigrationKey = "messages_read_at_migrated"
+
+// migrateMessageReadAt は未読管理導入前の既存メッセージを既読(read_at=created_at)へ
+// 移行する。config の永続マーカーで完了を管理し、backfill とマーカー書き込みを
+// 同じトランザクションで行うため、途中終了しても次回の Open で安全に再実行できる。
+//
+// read_at と awaiting の両列が既に存在する DB では、旧行と新着未読がどちらも
+// read_at=0 に見えて区別できない。新着未読を壊さないようデータは変更せず、
+// マーカーだけを書く。この場合でも token_id が空の Bot 投稿など未読でない行は
+// 一括削除の対象になる。
+func migrateMessageReadAt(d *sql.DB, readAtAdded, awaitingAdded bool) error {
+	done, err := GetConfig(d, messagesReadAtMigrationKey)
+	if err != nil {
+		return err
+	}
+	if done != "" {
+		return nil
+	}
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	rollback := func(err error) error {
+		_ = tx.Rollback()
+		return err
+	}
+
+	// read_at を今回追加したか、awaiting だけが欠けていた旧 #78 の ALTER 途中状態。
+	// 後者では awaiting 列を要求する新コードの INSERT が走っていないため、
+	// 既存行はすべて未読管理導入前の行とみなせる。
+	if readAtAdded || awaitingAdded {
+		if _, err := tx.Exec("UPDATE messages SET read_at=created_at WHERE read_at=0"); err != nil {
+			return rollback(err)
+		}
+	}
+
+	if _, err := tx.Exec(
+		"INSERT INTO config(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+		messagesReadAtMigrationKey, "1",
+	); err != nil {
+		return rollback(err)
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	return nil
@@ -599,13 +654,16 @@ func scanChannel(s interface{ Scan(...any) error }, withStats bool) (Channel, er
 
 const channelCols = "id,name,topic,position,COALESCE(group_id,''),notify,sound,badge,created_at"
 
+// unreadMessagePredicate は「未読」の定義。scanMessage の m.Unread と揃える。
+const unreadMessagePredicate = "COALESCE(token_id,'') <> '' AND COALESCE(read_at,0) = 0"
+
 // ListChannels は各チャンネルの webhook 数・最終メッセージ時刻・未読/未対応件数を集計して返す。
 func ListChannels(d *sql.DB) ([]Channel, error) {
 	rows, err := d.Query(`
 		SELECT c.id, c.name, c.topic, c.position, COALESCE(c.group_id,''), c.notify, c.sound, c.badge, c.created_at,
 		       (SELECT COUNT(*) FROM tokens t WHERE t.channel_id = c.id),
 		       COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.channel_id = c.id), 0),
-		       (SELECT COUNT(*) FROM messages m WHERE m.channel_id = c.id AND COALESCE(m.token_id,'') <> '' AND m.read_at = 0),
+		       (SELECT COUNT(*) FROM messages m WHERE m.channel_id = c.id AND COALESCE(m.token_id,'') <> '' AND COALESCE(m.read_at,0) = 0),
 		       (SELECT COUNT(*) FROM messages m WHERE m.channel_id = c.id AND m.awaiting = 1)
 		FROM channels c
 		ORDER BY c.position, c.created_at`)
@@ -1328,9 +1386,13 @@ func MarkMessageUnread(d *sql.DB, id int64) error {
 }
 
 // DeleteReadMessagesByChannel は「既読で未対応でない」メッセージだけを物理削除する。
+// 既読の判定は未読の定義(unreadMessagePredicate)の否定に揃え、Bot 投稿や
+// token_id が空の旧行も未読扱いされていなければ削除対象にする。
 // 添付は FK cascade で消える。削除件数を返す。
 func DeleteReadMessagesByChannel(d *sql.DB, channelID string) (int64, error) {
-	res, err := d.Exec("DELETE FROM messages WHERE channel_id=? AND read_at > 0 AND awaiting = 0", channelID)
+	res, err := d.Exec(
+		"DELETE FROM messages WHERE channel_id=? AND COALESCE(awaiting,0) = 0 AND NOT ("+unreadMessagePredicate+")",
+		channelID)
 	if err != nil {
 		return 0, err
 	}
