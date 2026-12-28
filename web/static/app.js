@@ -231,6 +231,16 @@ const I18N = {
     'msg.modal_expired': 'This form has expired',
     'msg.modal_already': 'This form was already submitted',
     'timeline.new_messages': 'New messages',
+    'mailbox.empty': 'No messages',
+    'mailbox.select_message': 'Select a message',
+    'mailbox.unread': 'Unread',
+    'mailbox.awaiting': 'Awaiting',
+    'mailbox.back': 'Back',
+    'mailbox.prev': 'Prev',
+    'mailbox.next': 'Next',
+    'mailbox.prev_title': 'Previous message',
+    'mailbox.next_title': 'Next message',
+    'channel.counts': 'Unread {unread}, awaiting {awaiting}',
     'channel.muted': 'Muted',
   },
   ja: {
@@ -458,6 +468,16 @@ const I18N = {
     'msg.modal_expired': 'このフォームは期限切れです',
     'msg.modal_already': 'このフォームは送信済みです',
     'timeline.new_messages': '新着メッセージ',
+    'mailbox.empty': 'メッセージはありません',
+    'mailbox.select_message': 'メッセージを選択してください',
+    'mailbox.unread': '未読',
+    'mailbox.awaiting': '未対応',
+    'mailbox.back': '戻る',
+    'mailbox.prev': '前',
+    'mailbox.next': '次',
+    'mailbox.prev_title': '前のメッセージ',
+    'mailbox.next_title': '次のメッセージ',
+    'channel.counts': '未読 {unread}・未対応 {awaiting}',
     'channel.muted': 'ミュート',
   },
 };
@@ -497,9 +517,9 @@ const state = {
   username: '',
   passkeyAvailable: false,
   relTimer: null,
-  unread: {},      // channelId -> 未読件数
-  // channelId -> 既読の最大メッセージ id(Discord 風「new messages」仕切り用)。
-  lastRead: loadLastRead(),
+  messages: [],    // 現在チャンネルのメッセージ(未対応→未読→その他の順)
+  selectedId: null, // 選択中メッセージ id
+  detailOpen: false, // モバイルで本文ビューを表示中か
   es: null,        // EventSource
   // 音通知。既定 ON。localStorage で永続化。
   sound: (typeof localStorage === 'undefined' || localStorage.getItem('sound') !== '0'),
@@ -507,15 +527,6 @@ const state = {
   debug: new URL(location.href).searchParams.get('debug') === '1' ||
     (typeof localStorage !== 'undefined' && localStorage.getItem('debug') === '1'),
 };
-
-// 既読位置(channelId -> 最大既読メッセージ id)を localStorage で永続化する。
-function loadLastRead() {
-  try { return JSON.parse(localStorage.getItem('lastRead') || '{}') || {}; }
-  catch (_) { return {}; }
-}
-function saveLastRead() {
-  try { localStorage.setItem('lastRead', JSON.stringify(state.lastRead)); } catch (_) {}
-}
 
 // インライン SVG アイコン。絵文字をボタン代わりに使わないため、操作ボタンには
 // アクセシブルな名前(aria-label / title)と組み合わせて使う。
@@ -1832,6 +1843,15 @@ async function loadChannels(selectId) {
 
 // channelItem は1チャンネル分の DOM を作る。ミュート表示・未読バッジは
 // チャンネル別設定(badge / notify)に従う。
+function channelCounts(c) {
+  const unread = Math.max(0, Number(c && c.unread_count) || 0);
+  const awaiting = Math.max(0, Number(c && c.awaiting_count) || 0);
+  return { unread, awaiting, total: unread + awaiting };
+}
+function channelCountsLabel(counts) {
+  return tr('channel.counts', { unread: counts.unread, awaiting: counts.awaiting });
+}
+
 function channelItem(c) {
   const div = document.createElement('div');
   div.className = 'channel-item' + (c.id === state.current ? ' active' : '') + (c.notify ? '' : ' muted');
@@ -1840,9 +1860,12 @@ function channelItem(c) {
   div.tabIndex = 0;
   div.setAttribute('role', 'button');
   if (c.id === state.current) div.setAttribute('aria-current', 'true');
-  const n = state.unread[c.id] || 0;
-  // 未読バッジは badge=ON のときだけ表示する(Discord のミュート相当)。
-  const badge = (c.badge && n > 0) ? `<span class="badge">${n > 99 ? '99+' : n}</span>` : '';
+  const counts = channelCounts(c);
+  // 未読バッジは未読 + 未対応の合計。未対応があれば色とツールチップで区別する。
+  const badgeClass = counts.awaiting > 0 ? 'badge awaiting' : 'badge';
+  const badgeLabel = escapeAttr(channelCountsLabel(counts));
+  const badge = (c.badge && counts.total > 0)
+    ? `<span class="${badgeClass}" title="${badgeLabel}" aria-label="${badgeLabel}">${counts.total > 99 ? '99+' : counts.total}</span>` : '';
   const mute = c.notify ? '' : `<span class="mute-ico" role="img" title="${escapeAttr(tr('channel.muted'))}" aria-label="${escapeAttr(tr('channel.muted'))}">${ICONS.muted}</span>`;
   div.innerHTML = `
     <span class="grip" title="${escapeAttr(tr('grip.title'))}" aria-hidden="true">${ICONS.grip}</span>
@@ -2071,13 +2094,18 @@ function renderChannelList() {
     wrap.className = 'group';
     wrap.dataset.gid = g.id;
 
-    // 折りたたみ時は配下チャンネルの未読を見出しに合算表示する(badge=ON のみ)。
-    let groupUnread = 0;
+    // 折りたたみ時は配下チャンネルの未読 + 未対応を見出しに合算表示する(badge=ON のみ)。
+    let groupTotal = 0;
+    let groupAwaiting = false;
     for (const c of state.channels) {
-      if (c.group_id === g.id && c.badge) groupUnread += state.unread[c.id] || 0;
+      if (c.group_id === g.id && c.badge) {
+        const counts = channelCounts(c);
+        groupTotal += counts.total;
+        if (counts.awaiting > 0) groupAwaiting = true;
+      }
     }
-    const gBadge = (g.collapsed && groupUnread > 0)
-      ? `<span class="badge gbadge">${groupUnread > 99 ? '99+' : groupUnread}</span>` : '';
+    const gBadge = (g.collapsed && groupTotal > 0)
+      ? `<span class="badge gbadge${groupAwaiting ? ' awaiting' : ''}">${groupTotal > 99 ? '99+' : groupTotal}</span>` : '';
 
     const head = document.createElement('div');
     head.className = 'group-head' + (g.collapsed ? ' collapsed' : '');
@@ -2272,13 +2300,19 @@ async function reorderGroup(srcId, dstId) {
 }
 
 function renderEmptyMain() {
+  state.current = null;
+  state.messages = [];
+  state.selectedId = null;
+  state.detailOpen = false;
   $('curChannelName').textContent = '—';
   $('curTopic').textContent = '';
-  $('timeline').innerHTML = `<p class="center">${escapeHtml(tr('timeline.no_channels'))}</p>`;
+  renderMessageList();
+  renderMessageDetail();
+  updateMobileView();
 }
 
-// 既読にしたチャンネルの通知を閉じ、サーバー側の FCM 通知管理にも伝える。
-// Web Push の通知は Service Worker が channel の tag で閉じる。
+// 既読にしたチャンネルの通知を閉じる。Web Push の通知は Service Worker が
+// channel の tag で閉じる。
 function dismissChannelNotifications(channelId) {
   if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.getRegistration().then((reg) => {
@@ -2294,15 +2328,12 @@ function dismissChannelNotifications(channelId) {
   }).catch(() => {});
 }
 
-function markChannelRead(channelId) {
-  api('/api/channels/' + encodeURIComponent(channelId) + '/read', { method: 'POST' }).catch(() => {});
-}
-
 async function selectChannel(id) {
   state.current = id;
-  state.unread[id] = 0; // 開いたら未読クリア
+  state.selectedId = null;
+  state.detailOpen = false;
+  state.messages = [];
   dismissChannelNotifications(id);
-  markChannelRead(id);
   const ch = state.channels.find((c) => c.id === id);
   renderChannelList();
   if (ch) {
@@ -2313,6 +2344,9 @@ async function selectChannel(id) {
   const u = new URL(location.href);
   u.searchParams.set('c', id);
   history.replaceState(null, '', u);
+  renderMessageList();
+  renderMessageDetail();
+  updateMobileView();
   await loadMessages();
 }
 
@@ -2339,104 +2373,348 @@ async function createChannel() {
 }
 
 // ---- メッセージ ----
-function newDivider() {
-  const d = document.createElement('div');
-  d.className = 'new-divider';
-  d.id = 'newDivider';
-  d.textContent = tr('timeline.new_messages');
-  return d;
+function messageRank(m) {
+  if (m.awaiting) return 0;
+  if (m.unread) return 1;
+  return 2;
+}
+
+function sortMessages() {
+  state.messages.sort((a, b) => {
+    const r = messageRank(a) - messageRank(b);
+    if (r) return r;
+    const ca = Number(a.created_at) || 0;
+    const cb = Number(b.created_at) || 0;
+    if (cb !== ca) return cb - ca;
+    return (Number(b.id) || 0) - (Number(a.id) || 0);
+  });
+}
+
+function findMessage(id) {
+  return state.messages.find((m) => String(m.id) === String(id)) || null;
+}
+
+function messagePreviewText(m) {
+  let text = String(m.content || '').replace(/\s+/g, ' ').trim();
+  if (!text && m.embeds && m.embeds !== '[]') {
+    try {
+      const embeds = JSON.parse(m.embeds);
+      if (Array.isArray(embeds)) {
+        for (const e of embeds) {
+          if (!e || typeof e !== 'object') continue;
+          const parts = [];
+          if (typeof e.title === 'string') parts.push(e.title);
+          if (typeof e.description === 'string') parts.push(e.description);
+          const combined = parts.join(' ').replace(/\s+/g, ' ').trim();
+          if (combined) { text = combined; break; }
+        }
+      }
+    } catch (_) {}
+  }
+  if (!text && Array.isArray(m.attachments)) {
+    const names = m.attachments.map((a) => a && a.filename).filter(Boolean);
+    if (names.length) text = names.join(', ');
+  }
+  return text;
+}
+
+function renderMessageList() {
+  const el = $('messageList');
+  if (!el) return;
+  sortMessages();
+  el.innerHTML = '';
+  if (!state.current) {
+    const key = state.channels.length ? 'timeline.select_channel' : 'timeline.no_channels';
+    el.innerHTML = `<p class="center">${escapeHtml(tr(key))}</p>`;
+    return;
+  }
+  if (!state.messages.length) {
+    el.innerHTML = `<p class="center">${escapeHtml(tr('mailbox.empty'))}</p>`;
+    return;
+  }
+  for (const m of state.messages) {
+    const row = document.createElement('div');
+    const selected = String(m.id) === String(state.selectedId);
+    row.className = 'mail-row' + (m.awaiting ? ' awaiting' : '') + (m.unread ? ' unread' : '') + (selected ? ' selected' : '');
+    row.dataset.id = String(m.id);
+    row.tabIndex = 0;
+    row.setAttribute('role', 'button');
+    row.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    const name = m.username || 'noticord';
+    const unreadLabel = escapeAttr(tr('mailbox.unread'));
+    const status = m.awaiting
+      ? `<span class="mail-badge awaiting">${escapeHtml(tr('mailbox.awaiting'))}</span>`
+      : (m.unread ? `<span class="unread-dot" role="img" aria-label="${unreadLabel}" title="${unreadLabel}"></span>` : '');
+    const preview = escapeHtml(messagePreviewText(m));
+    row.innerHTML = `
+      <span class="mail-status">${status}</span>
+      <span class="mail-body">
+        <span class="mail-top">
+          <span class="mail-author">${escapeHtml(name)}</span>
+          <span class="mail-time">${escapeHtml(fmtTime(m.created_at))}</span>
+        </span>
+        <span class="mail-preview">${preview}</span>
+      </span>`;
+    row.onclick = () => selectMessage(m.id);
+    row.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectMessage(m.id); }
+    };
+    el.appendChild(row);
+  }
+  updateDetailNav();
+}
+
+function selectedIndex() {
+  if (state.selectedId == null) return -1;
+  return state.messages.findIndex((m) => String(m.id) === String(state.selectedId));
+}
+
+function updateDetailNav() {
+  const prev = $('prevMsgBtn');
+  const next = $('nextMsgBtn');
+  const pos = $('detailPosition');
+  if (!prev || !next) return;
+  const idx = selectedIndex();
+  const total = state.messages.length;
+  prev.disabled = idx <= 0;
+  next.disabled = idx < 0 || idx >= total - 1;
+  if (pos) pos.textContent = idx >= 0 ? `${idx + 1} / ${total}` : '';
+}
+
+function renderMessageDetail(preserveScroll) {
+  const el = $('messageDetail');
+  if (!el) return;
+  const scroll = preserveScroll ? el.scrollTop : 0;
+  const m = state.selectedId != null ? findMessage(state.selectedId) : null;
+  if (!m) {
+    el.innerHTML = `<p class="center">${escapeHtml(tr(state.current ? 'mailbox.select_message' : 'timeline.select_channel'))}</p>`;
+  } else {
+    el.innerHTML = '';
+    const row = renderMessage(m);
+    row.classList.add('detail-message');
+    el.appendChild(row);
+    el.scrollTop = scroll;
+  }
+  updateDetailNav();
+}
+
+function updateMobileView() {
+  const mb = $('mailbox');
+  if (mb) mb.classList.toggle('detail-open', !!state.detailOpen);
+  const back = $('detailBackBtn');
+  if (back) back.setAttribute('aria-hidden', state.detailOpen ? 'false' : 'true');
+}
+
+function selectMessage(id) {
+  const m = findMessage(id);
+  if (!m) return;
+  state.selectedId = m.id;
+  if (m.unread) {
+    m.unread = false;
+    if (!m.read_at) m.read_at = Math.floor(Date.now() / 1000) || 1;
+    const ch = state.channels.find((c) => c.id === state.current);
+    if (ch) {
+      ch.unread_count = Math.max(0, (Number(ch.unread_count) || 0) - 1);
+      renderChannelList();
+    }
+    dismissChannelNotifications(state.current);
+    api('/api/messages/' + encodeURIComponent(m.id) + '/read', { method: 'POST' }).catch(() => {});
+  }
+  state.detailOpen = true;
+  sortMessages();
+  renderMessageList();
+  renderMessageDetail(false);
+  updateMobileView();
+}
+
+function selectNeighbor(delta) {
+  sortMessages();
+  const idx = selectedIndex();
+  if (idx < 0) return;
+  const next = state.messages[idx + delta];
+  if (next) selectMessage(next.id);
+}
+
+function backToList() {
+  state.detailOpen = false;
+  updateMobileView();
+}
+
+async function refreshChannelCounts() {
+  try {
+    const chs = await (await api('/api/channels')).json();
+    if (!Array.isArray(chs)) return;
+    const byId = new Map(chs.map((c) => [c.id, c]));
+    for (const c of state.channels) {
+      const fresh = byId.get(c.id);
+      if (fresh) {
+        c.unread_count = fresh.unread_count;
+        c.awaiting_count = fresh.awaiting_count;
+      }
+    }
+    renderChannelList();
+  } catch (_) {}
 }
 
 async function loadMessages() {
-  if (!state.current) return;
   const cid = state.current;
-  const msgs = await (await api(`/api/channels/${cid}/messages?limit=100`)).json();
-  const el = $('timeline');
-  el.innerHTML = '';
-  if (!msgs.length) {
-    el.innerHTML = `<p class="center">${tr('msg.none')}</p>`;
-    state.lastRead[cid] = 0; saveLastRead();
+  if (!cid) {
+    state.messages = [];
+    state.selectedId = null;
+    state.detailOpen = false;
+    renderMessageList();
+    renderMessageDetail();
+    updateMobileView();
     return;
   }
-  // 古い→新しいの順に縦に並べる(チャットらしく)
-  msgs.reverse();
-
-  // Discord 風「new messages」仕切り: 開いた時点の既読 id を基準に、
-  // それより新しい最初のメッセージの直前へ1本だけ入れる。
-  const seen = state.lastRead[cid] || 0;
-  let dividerShown = false;
-  for (const m of msgs) {
-    if (!dividerShown && seen > 0 && m.id > seen) {
-      el.appendChild(newDivider());
-      dividerShown = true;
-    }
-    el.appendChild(renderMessage(m));
+  const msgs = await (await api(`/api/channels/${cid}/messages?limit=500`)).json();
+  if (state.current !== cid) return;
+  state.messages = Array.isArray(msgs) ? msgs : [];
+  if (state.selectedId != null && !findMessage(state.selectedId)) {
+    state.selectedId = null;
+    state.detailOpen = false;
   }
-
-  // 既読位置を最新まで進める(次に開いたときは今回分は「既読」扱い)。
-  state.lastRead[cid] = msgs[msgs.length - 1].id;
-  saveLastRead();
-
-  // 仕切りがあればそこへ、無ければ最下部へスクロール。
-  const dv = $('newDivider');
-  if (dv) dv.scrollIntoView({ block: 'center' });
-  else el.scrollTop = el.scrollHeight;
+  sortMessages();
+  renderMessageList();
+  renderMessageDetail(true);
+  updateMobileView();
 }
 
-// appendMessage は SSE で届いた1件を現在のタイムライン末尾に追記する。
-// 一番下付近を見ているときだけ自動スクロールする(上を読んでいる最中の妨げ防止)。
-function appendMessage(m) {
-  const el = $('timeline');
-  // 空状態プレースホルダを除去。
-  const ph = el.querySelector('.center');
-  if (ph) el.innerHTML = '';
-  const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-
-  // タブが非表示の間に来た最初の1件には「new messages」仕切りを出す
-  // (見ていない=未読扱い)。表示中ならライブ追記として既読を進める。
-  if (document.hidden && !$('newDivider')) {
-    el.appendChild(newDivider());
-  }
-  el.appendChild(renderMessage(m));
-
-  if (!document.hidden) {
-    state.lastRead[state.current] = m.id;
-    saveLastRead();
-  }
-  if (nearBottom) el.scrollTop = el.scrollHeight;
-  updateJumpLatest();
-}
-
-// updateJumpLatest は、タイムラインを遡っている間だけ
-// 「最新メッセージへ」ボタンを出す。
-function updateJumpLatest() {
-  const el = $('timeline');
-  const btn = $('jumpLatest');
-  if (!el || !btn) return;
-  const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-  btn.classList.toggle('hidden', nearBottom);
-}
-
-// onLiveUpdate は編集(Discord の PATCH 相当)を現在のタイムラインにその場反映する。
-// 行は削除ボタンの data-del(=message_id)から特定する。
-function onLiveUpdate(m) {
+// onLiveMessage は SSE で届いた新着メッセージを一覧とカウントへ反映する。
+function onLiveMessage(cid, m) {
   if (!m || m.id == null) return;
-  const btn = document.querySelector('.message-row [data-del="' + m.id + '"]');
-  const old = btn && btn.closest('.message-row');
-  if (!old) return;
-  const row = renderMessage(m);
-  old.replaceWith(row);
-  // 編集箇所が分かるよう一瞬ハイライトする。
-  row.classList.add('updated');
-  setTimeout(() => row.classList.remove('updated'), 1200);
+  const ch = state.channels.find((c) => c.id === cid);
+  if (ch) {
+    if (m.unread) ch.unread_count = (Number(ch.unread_count) || 0) + 1;
+    if (m.awaiting) ch.awaiting_count = (Number(ch.awaiting_count) || 0) + 1;
+    renderChannelList();
+  }
+  if (cid !== state.current) return;
+  const idx = state.messages.findIndex((x) => String(x.id) === String(m.id));
+  if (idx >= 0) state.messages[idx] = m;
+  else state.messages.push(m);
+  sortMessages();
+  renderMessageList();
+  if (state.selectedId != null && String(state.selectedId) === String(m.id)) {
+    renderMessageDetail(true);
+  } else {
+    updateDetailNav();
+  }
 }
 
-// onLiveDelete は削除を現在のタイムラインから取り除く。
-function onLiveDelete(id) {
+function adjustCountsForChange(ch, oldM, newM) {
+  if (!ch) return;
+  if (oldM) {
+    if (oldM.awaiting && !newM.awaiting && ch.awaiting_count > 0) ch.awaiting_count -= 1;
+    if (!oldM.awaiting && newM.awaiting) ch.awaiting_count = (Number(ch.awaiting_count) || 0) + 1;
+    if (oldM.unread && !newM.unread && ch.unread_count > 0) ch.unread_count -= 1;
+    if (!oldM.unread && newM.unread) ch.unread_count = (Number(ch.unread_count) || 0) + 1;
+  }
+}
+
+// onLiveUpdate は編集(Discord の PATCH 相当)を一覧・本文へ反映する。
+function onLiveUpdate(cid, m) {
+  if (!m || m.id == null) return;
+  const ch = state.channels.find((c) => c.id === cid);
+  if (cid !== state.current) {
+    refreshChannelCounts();
+    return;
+  }
+  const idx = state.messages.findIndex((x) => String(x.id) === String(m.id));
+  if (idx >= 0) {
+    adjustCountsForChange(ch, state.messages[idx], m);
+    state.messages[idx] = m;
+  } else {
+    return;
+  }
+  renderChannelList();
+  sortMessages();
+  renderMessageList();
+  if (state.selectedId != null && String(state.selectedId) === String(m.id)) {
+    renderMessageDetail(true);
+  } else {
+    updateDetailNav();
+  }
+}
+
+// onLiveDelete は削除を一覧から取り除き、選択中なら隣へ移る(無ければ解除)。
+function onLiveDelete(cid, id, chooseNeighbor = true) {
   if (id == null) return;
-  const btn = document.querySelector('.message-row [data-del="' + id + '"]');
-  const old = btn && btn.closest('.message-row');
-  if (old) old.remove();
+  const sid = String(id);
+  if (cid !== state.current) {
+    refreshChannelCounts();
+    return;
+  }
+  const idx = state.messages.findIndex((m) => String(m.id) === sid);
+  if (idx < 0) return;
+  const old = state.messages[idx];
+  state.messages.splice(idx, 1);
+  const ch = state.channels.find((c) => c.id === cid);
+  if (ch) {
+    if (old.unread) ch.unread_count = Math.max(0, (Number(ch.unread_count) || 0) - 1);
+    if (old.awaiting) ch.awaiting_count = Math.max(0, (Number(ch.awaiting_count) || 0) - 1);
+    renderChannelList();
+  }
+  if (state.selectedId != null && String(state.selectedId) === sid) {
+    if (chooseNeighbor && state.messages.length) {
+      const neighbor = state.messages[Math.min(idx, state.messages.length - 1)];
+      state.selectedId = null;
+      selectMessage(neighbor.id);
+      return;
+    }
+    state.selectedId = null;
+    state.detailOpen = false;
+  }
+  sortMessages();
+  renderMessageList();
+  renderMessageDetail(true);
+  updateMobileView();
+}
+
+// onLiveRead は既読イベントを一覧・本文・サイドバーへ反映する。
+function onLiveRead(cid, data) {
+  const ch = state.channels.find((c) => c.id === cid);
+  if (!ch) return;
+  const now = Math.floor(Date.now() / 1000) || 1;
+  if (data && data.all) {
+    ch.unread_count = 0;
+    if (cid === state.current) {
+      for (const m of state.messages) {
+        if (m.unread) {
+          m.unread = false;
+          if (!m.read_at) m.read_at = now;
+        }
+      }
+      sortMessages();
+      renderMessageList();
+      renderMessageDetail(true);
+    }
+    renderChannelList();
+    return;
+  }
+  const id = data && data.id != null ? String(data.id) : '';
+  if (!id) return;
+  if (cid === state.current) {
+    const m = findMessage(id);
+    if (m) {
+      if (m.unread) {
+        m.unread = false;
+        if (!m.read_at) m.read_at = now;
+        ch.unread_count = Math.max(0, (Number(ch.unread_count) || 0) - 1);
+      }
+      sortMessages();
+      renderMessageList();
+      if (state.selectedId != null && String(state.selectedId) === id) {
+        renderMessageDetail(true);
+      } else {
+        updateDetailNav();
+      }
+      renderChannelList();
+      return;
+    }
+  }
+  ch.unread_count = Math.max(0, (Number(ch.unread_count) || 0) - 1);
+  renderChannelList();
 }
 
 function renderMessage(m) {
@@ -2483,8 +2761,10 @@ function renderMessage(m) {
     }, { once: true });
   });
   row.querySelector('[data-del]').onclick = async () => {
-    await api('/api/messages/' + m.id, { method: 'DELETE' });
-    await loadMessages();
+    try {
+      await api('/api/messages/' + m.id, { method: 'DELETE' });
+    } catch (_) {}
+    if (state.current) onLiveDelete(state.current, m.id);
   };
   row.querySelectorAll('.component-btn[data-custom-id]').forEach((btn) => {
     btn.onclick = async () => {
@@ -2863,32 +3143,28 @@ function connectSSE() {
   es.addEventListener('message', (e) => {
     let ev;
     try { ev = JSON.parse(e.data); } catch (_) { return; }
-    const m = ev && ev.data;
-    if (!m || !ev.channel_id) return;
+    if (!ev || !ev.channel_id) return;
+    const m = ev.data;
     sseLog('message', ev.type, ev.channel_id);
-    // 編集・削除は通知/未読バッジを動かさず、開いている画面にだけ反映する(Discord と同じ)。
-    if (ev.type === 'update') {
-      if (ev.channel_id === state.current) onLiveUpdate(m);
-      return;
-    }
-    if (ev.type === 'delete') {
-      if (ev.channel_id === state.current) onLiveDelete(m && m.id);
+    if (ev.type === 'read') {
+      onLiveRead(ev.channel_id, m || {});
       return;
     }
     if (ev.type === 'modal') {
       openInteractionModal(m);
       return;
     }
-    if (ev.channel_id === state.current) {
-      appendMessage(m);
-      if (!document.hidden) {
-        dismissChannelNotifications(ev.channel_id);
-        markChannelRead(ev.channel_id);
-      }
-    } else {
-      state.unread[ev.channel_id] = (state.unread[ev.channel_id] || 0) + 1;
-      renderChannelList();
+    if (!m) return;
+    if (ev.type === 'update') {
+      onLiveUpdate(ev.channel_id, m);
+      return;
     }
+    if (ev.type === 'delete') {
+      onLiveDelete(ev.channel_id, m && m.id);
+      return;
+    }
+    if (ev.type !== 'message') return;
+    onLiveMessage(ev.channel_id, m);
     // 新着フィードバック(音 + バイブ)。チャンネル別の通知音設定に従う。
     const ch = state.channels.find((c) => c.id === ev.channel_id);
     if (!ch || ch.sound) notifyFeedback();
@@ -3015,12 +3291,9 @@ async function init() {
 }
 
 function wire() {
-  $('timeline').addEventListener('scroll', updateJumpLatest, { passive: true });
-  $('jumpLatest').addEventListener('click', () => {
-    const el = $('timeline');
-    el.scrollTop = el.scrollHeight;
-    updateJumpLatest();
-  });
+  $('detailBackBtn').onclick = backToList;
+  $('prevMsgBtn').onclick = () => selectNeighbor(-1);
+  $('nextMsgBtn').onclick = () => selectNeighbor(1);
   $('loginForm').addEventListener('submit', login);
   $('togglePasswordBtn').onclick = togglePasswordVisibility;
   $('passkeyLoginBtn').onclick = loginWithPasskey;
