@@ -98,6 +98,25 @@ void main() {
       expect(readAll?.type, RealtimeEventType.read);
       expect(readAll?.readAll, isTrue);
       expect(readAll?.readId, isNull);
+
+      final readUnread = RealtimeEvent.parse(
+        const SseEvent(data: '{"type":"read","channel_id":"c1","data":{"id":"7","unread":true}}'),
+      );
+      expect(readUnread?.type, RealtimeEventType.read);
+      expect(readUnread?.readId, '7');
+      expect(readUnread?.readUnread, isTrue);
+
+      final readMarked = RealtimeEvent.parse(
+        const SseEvent(data: '{"type":"read","channel_id":"c1","data":{"id":"7","unread":false}}'),
+      );
+      expect(readMarked?.readUnread, isFalse);
+
+      final bulk = RealtimeEvent.parse(
+        const SseEvent(data: '{"type":"delete","channel_id":"c1","data":{"bulk":true}}'),
+      );
+      expect(bulk?.type, RealtimeEventType.delete);
+      expect(bulk?.bulkDelete, isTrue);
+      expect(bulk?.deletedId, isNull);
     });
 
     test('ignores ready markers, unknown types and malformed payloads', () {

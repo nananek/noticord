@@ -359,6 +359,33 @@
       flex-direction: column;
       overflow: hidden;
     }
+    .splitter {
+      display: none;
+      flex: none;
+      height: 12px;
+      align-items: center;
+      justify-content: center;
+      cursor: row-resize;
+      touch-action: none;
+      background: var(--surface-alt);
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      outline: none;
+    }
+    .splitter-grip {
+      width: 44px;
+      height: 3px;
+      border-radius: 999px;
+      background: var(--line-strong);
+    }
+    .splitter:hover, .splitter.dragging { background: var(--accent-soft); }
+    .splitter:hover .splitter-grip, .splitter.dragging .splitter-grip { background: var(--accent); }
+    .splitter:focus-visible { outline: 3px solid var(--focus); outline-offset: -2px; }
+    @media (min-width: 760px) {
+      #listPane { flex: 0 0 var(--split, 50%); }
+      #detailPane { flex: 1 1 0; }
+      .splitter { display: flex; }
+    }
     .detail-head {
       display: flex;
       align-items: center;
@@ -803,6 +830,7 @@
       outline: 3px solid var(--focus);
       outline-offset: -2px;
     }
+    .ctx-menu .ctx-item.danger { color: var(--danger); }
     .ctx-menu .ctx-id {
       margin-top: 4px;
       padding: 8px 16px 4px;
@@ -947,6 +975,11 @@
             <p class="center" data-i18n="timeline.select_channel">チャンネルを選択してください</p>
           </div>
         </section>
+        <div id="mailboxSplitter" class="splitter" role="separator" aria-orientation="horizontal"
+          tabindex="0" aria-label="一覧と本文の高さを調整" data-i18n-aria-label="split.label"
+          aria-controls="listPane detailPane" aria-valuemin="15" aria-valuemax="85" aria-valuenow="50">
+          <span class="splitter-grip" aria-hidden="true"></span>
+        </div>
         <section id="detailPane" class="pane detail-pane" aria-label="Message detail">
           <div class="detail-head">
             <button id="detailBackBtn" type="button" class="ghost icon-btn mobile-only"
@@ -1218,7 +1251,21 @@
       data-action="copy-id" data-i18n="ctx.copy_id">チャンネル ID をコピー</button>
     <button type="button" class="ctx-item" role="menuitem" tabindex="-1"
       data-action="copy-name" data-i18n="ctx.copy_name">チャンネル名をコピー</button>
+    <button type="button" class="ctx-item" role="menuitem" tabindex="-1"
+      data-action="archive-read" data-i18n="ctx.archive_read">既読を一括削除</button>
     <div class="ctx-id" id="ctxChannelId"></div>
+  </div>
+
+  <!-- メッセージ右クリック / 長押しメニュー -->
+  <div id="messageContextMenu" class="ctx-menu hidden" role="menu" tabindex="-1"
+    aria-label="メッセージメニュー" data-i18n-aria-label="msg.menu_label"
+    data-message-id="">
+    <button type="button" class="ctx-item" role="menuitem" tabindex="-1"
+      data-action="read" data-i18n="msg.mark_read">既読にする</button>
+    <button type="button" class="ctx-item" role="menuitem" tabindex="-1"
+      data-action="unread" data-i18n="msg.mark_unread">未読にする</button>
+    <button type="button" class="ctx-item danger" role="menuitem" tabindex="-1"
+      data-action="delete" data-i18n="msg.delete">削除</button>
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

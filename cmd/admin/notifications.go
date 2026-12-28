@@ -82,10 +82,69 @@ func (s *server) markMessageRead(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.broker != nil {
 		s.broker.Publish(broker.Event{Type: "read", ChannelID: m.ChannelID, Data: map[string]any{
-			"id": strconv.FormatInt(id, 10),
+			"id":     strconv.FormatInt(id, 10),
+			"unread": false,
 		}})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// markMessageUnread は POST /api/messages/{id}/unread。既読状態を未読へ戻し、
+// 開いている画面へ read(unread=true) イベントを配信する(未読でも冪等)。
+func (s *server) markMessageUnread(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad id"})
+		return
+	}
+	m, err := db.GetMessage(s.db, id)
+	if err != nil {
+		log.Printf("get message for unread: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "server_error"})
+		return
+	}
+	if m == nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "message not found"})
+		return
+	}
+	if err := db.MarkMessageUnread(s.db, id); err != nil {
+		log.Printf("mark message unread: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "server_error"})
+		return
+	}
+	if s.broker != nil {
+		s.broker.Publish(broker.Event{Type: "read", ChannelID: m.ChannelID, Data: map[string]any{
+			"id":     strconv.FormatInt(id, 10),
+			"unread": true,
+		}})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// archiveChannelRead は POST /api/channels/{id}/archive。そのチャンネルの
+// 既読かつ未対応でないメッセージだけを物理削除し、開いている画面へ一括削除を通知する。
+func (s *server) archiveChannelRead(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	ch, err := db.GetChannel(s.db, id)
+	if err != nil {
+		log.Printf("get channel for archive: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "server_error"})
+		return
+	}
+	if ch == nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "channel not found"})
+		return
+	}
+	deleted, err := db.DeleteReadMessagesByChannel(s.db, id)
+	if err != nil {
+		log.Printf("archive channel read: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "server_error"})
+		return
+	}
+	if s.broker != nil {
+		s.broker.Publish(broker.Event{Type: "delete", ChannelID: id, Data: map[string]any{"bulk": true}})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted})
 }
 
 // dismissChannelNotifications は表示中の FCM 通知を取り消すよう端末へ依頼する。

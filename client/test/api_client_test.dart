@@ -256,4 +256,39 @@ void main() {
       throwsA(isA<ApiException>().having((e) => e.message, 'message', 'boom')),
     );
   });
+
+  test('markMessageUnread posts to the message unread endpoint', () async {
+    final mock = RecordingMockClient((request) async => jsonResponse({'ok': true}));
+    final api = ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client);
+
+    await api.markMessageUnread('m/1');
+
+    final request = mock.requests.single;
+    expect(request.method, 'POST');
+    expect(request.url.path, '/api/messages/m%2F1/unread');
+  });
+
+  test('deleteMessage sends DELETE to the message endpoint', () async {
+    final mock = RecordingMockClient((request) async => jsonResponse({'ok': true}));
+    final api = ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client);
+
+    await api.deleteMessage('m/2');
+
+    final request = mock.requests.single;
+    expect(request.method, 'DELETE');
+    expect(request.url.path, '/api/messages/m%2F2');
+  });
+
+  test('archiveReadMessages posts to the channel archive endpoint and returns deleted count', () async {
+    final mock = RecordingMockClient((request) async => jsonResponse({'deleted': 3}));
+    final api = ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client);
+
+    final deleted = await api.archiveReadMessages('c/1');
+
+    expect(deleted, 3);
+    final request = mock.requests.single;
+    expect(request.method, 'POST');
+    expect(request.url.path, '/api/channels/c%2F1/archive');
+  });
+
 }

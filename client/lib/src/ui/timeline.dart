@@ -111,30 +111,118 @@ class Timeline extends StatelessWidget {
       children: [
         error,
         Expanded(
-          flex: 1,
-          child: _MessageListPane(
+          child: _SplitMailbox(
             chat: chat,
-            onSelect: (message) => unawaited(chat.selectMessage(message.id)),
-          ),
-        ),
-        const Divider(height: 1, color: NoticordColors.line),
-        Expanded(
-          flex: 1,
-          child: Column(
-            children: [
-              _DetailHeader(chat: chat),
-              const Divider(height: 1, color: NoticordColors.line),
-              Expanded(
-                child: _MessageDetailBody(
-                  chat: chat,
-                  onInteract: onInteract,
-                  onOpenUrl: onOpenUrl,
-                ),
-              ),
-            ],
+            onInteract: onInteract,
+            onOpenUrl: onOpenUrl,
           ),
         ),
       ],
+    );
+  }
+}
+
+/// In-memory persistence for the desktop split height (best-effort across
+/// widget recreation; no platform plugin dependency).
+double? _savedMailboxSplitFraction;
+
+class _SplitMailbox extends StatefulWidget {
+  const _SplitMailbox({
+    required this.chat,
+    required this.onInteract,
+    required this.onOpenUrl,
+  });
+
+  final ChatController chat;
+  final InteractCallback onInteract;
+  final OpenUrlCallback onOpenUrl;
+
+  @override
+  State<_SplitMailbox> createState() => _SplitMailboxState();
+}
+
+class _SplitMailboxState extends State<_SplitMailbox> {
+  static const double _min = 0.15;
+  static const double _max = 0.85;
+  static const double _defaultFraction = 0.5;
+
+  late double _fraction =
+      ((_savedMailboxSplitFraction ?? _defaultFraction).clamp(_min, _max))
+          .toDouble();
+
+  void _setFraction(double value) {
+    setState(() {
+      _fraction = value.clamp(_min, _max).toDouble();
+      _savedMailboxSplitFraction = _fraction;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final height = constraints.maxHeight;
+        final listHeight = height <= 0
+            ? 0.0
+            : (height * _fraction).clamp(height * _min, height * _max).toDouble();
+        return Column(
+          children: [
+            SizedBox(
+              height: listHeight,
+              child: _MessageListPane(
+                chat: widget.chat,
+                onSelect: (message) =>
+                    unawaited(widget.chat.selectMessage(message.id)),
+              ),
+            ),
+            Semantics(
+              label: '一覧と本文の高さを調整',
+              child: MouseRegion(
+                cursor: SystemMouseCursors.resizeRow,
+                child: GestureDetector(
+                  key: const ValueKey('mailbox-splitter'),
+                  behavior: HitTestBehavior.opaque,
+                  onVerticalDragUpdate: (details) {
+                    if (height <= 0) return;
+                    _setFraction(
+                      _fraction + details.delta.dy / height,
+                    );
+                  },
+                  onDoubleTap: () => _setFraction(_defaultFraction),
+                  child: Container(
+                    height: 12,
+                    color: NoticordColors.surfaceAlt,
+                    alignment: Alignment.center,
+                    child: Container(
+                      width: 44,
+                      height: 3,
+                      decoration: BoxDecoration(
+                        color: NoticordColors.line,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                children: [
+                  _DetailHeader(chat: widget.chat),
+                  const Divider(height: 1, color: NoticordColors.line),
+                  Expanded(
+                    child: _MessageDetailBody(
+                      chat: widget.chat,
+                      onInteract: widget.onInteract,
+                      onOpenUrl: widget.onOpenUrl,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -144,6 +232,78 @@ class _MessageListPane extends StatelessWidget {
 
   final ChatController chat;
   final ValueChanged<Message> onSelect;
+
+  Future<void> _showMessageMenu(
+    BuildContext context,
+    Message message,
+  ) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: const Text('既読にする'),
+              onTap: () => Navigator.pop(sheetContext, 'read'),
+            ),
+            ListTile(
+              title: const Text('未読にする'),
+              onTap: () => Navigator.pop(sheetContext, 'unread'),
+            ),
+            ListTile(
+              title: const Text(
+                '削除',
+                style: TextStyle(color: NoticordColors.danger),
+              ),
+              onTap: () => Navigator.pop(sheetContext, 'delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (action == null || !context.mounted) return;
+    if (action == 'read') {
+      unawaited(chat.markRead(message.id));
+    } else if (action == 'unread') {
+      unawaited(chat.markUnread(message.id));
+    } else if (action == 'delete') {
+      await _confirmDeleteMessage(context, message);
+    }
+  }
+
+  Future<void> _confirmDeleteMessage(
+    BuildContext context,
+    Message message,
+  ) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('メッセージを削除'),
+        content: const Text('このメッセージを削除しますか？\nこの操作は元に戻せません。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('キャンセル'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('削除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    try {
+      await chat.deleteMessage(message.id);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('メッセージを削除できませんでした')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -170,6 +330,7 @@ class _MessageListPane extends StatelessWidget {
           message: message,
           selected: message.id == selectedId,
           onTap: () => onSelect(message),
+          onLongPress: () => unawaited(_showMessageMenu(context, message)),
         );
       },
     );
@@ -182,11 +343,13 @@ class _MessageListTile extends StatelessWidget {
     required this.message,
     required this.selected,
     required this.onTap,
+    required this.onLongPress,
   });
 
   final Message message;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
 
   Color get _background {
     if (selected) return NoticordColors.accentSoft;
@@ -211,6 +374,7 @@ class _MessageListTile extends StatelessWidget {
         color: _background,
         child: InkWell(
           onTap: onTap,
+          onLongPress: onLongPress,
           child: Container(
             decoration: BoxDecoration(
               border: Border(

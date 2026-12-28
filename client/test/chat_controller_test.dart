@@ -525,4 +525,159 @@ void main() {
     expect(chat.selected?.id, 'c2');
     expect(chat.messages.map((m) => m.id).toList(), ['9']);
   });
+
+  test('markUnread, markRead and deleteMessage update local list and call APIs', () async {
+    final mock = RecordingMockClient((request) async {
+      switch (request.url.path) {
+        case '/api/channels':
+          return jsonResponse([channelJson(id: 'c1', name: 'general')]);
+        case '/api/groups':
+          return jsonResponse([]);
+        case '/api/channels/c1/messages':
+          return jsonResponse([
+            messageJson(id: 1, content: 'older', createdAt: 100),
+            messageJson(id: 2, content: 'newer', createdAt: 200),
+          ]);
+        case '/api/messages/1/unread':
+          return jsonResponse({'ok': true});
+        case '/api/messages/1/read':
+          return jsonResponse({'ok': true});
+        case '/api/messages/1':
+        case '/api/messages/2':
+          return jsonResponse({'ok': true});
+        default:
+          return jsonResponse({'error': 'not found'}, status: 404);
+      }
+    });
+    final chat = ChatController(
+      api: ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client),
+    );
+    addTearDown(chat.dispose);
+    await chat.start();
+
+    expect(chat.messages.map((m) => m.id).toList(), ['2', '1']);
+    await chat.markUnread('1');
+    expect(chat.messages.first.id, '1');
+    expect(chat.messages.first.unread, isTrue);
+    expect(chat.unreadFor(chat.channels.first), 1);
+    expect(
+      mock.requests.any((r) => r.method == 'POST' && r.url.path == '/api/messages/1/unread'),
+      isTrue,
+    );
+
+    await chat.markRead('1');
+    expect(chat.messages.map((m) => m.id).toList(), ['2', '1']);
+    expect(chat.unreadFor(chat.channels.first), 0);
+
+    await chat.selectMessage('1');
+    await chat.deleteMessage('1');
+    expect(chat.messages.map((m) => m.id).toList(), ['2']);
+    expect(chat.selectedMessageId, '2');
+    await chat.deleteMessage('2');
+    expect(chat.messages, isEmpty);
+    expect(chat.selectedMessageId, isNull);
+    expect(
+      mock.requests.any((r) => r.method == 'DELETE' && r.url.path == '/api/messages/1'),
+      isTrue,
+    );
+  });
+
+  test('archiveRead calls archive endpoint and reloads the open channel', () async {
+    var archived = false;
+    final mock = RecordingMockClient((request) async {
+      switch (request.url.path) {
+        case '/api/channels':
+          return jsonResponse([channelJson(id: 'c1', name: 'general')]);
+        case '/api/groups':
+          return jsonResponse([]);
+        case '/api/channels/c1/messages':
+          return jsonResponse(
+            archived
+                ? [messageJson(id: 2, content: 'unread', createdAt: 200, unread: true)]
+                : [
+                    messageJson(id: 1, content: 'read', createdAt: 100),
+                    messageJson(id: 2, content: 'unread', createdAt: 200, unread: true),
+                  ],
+          );
+        case '/api/channels/c1/archive':
+          archived = true;
+          return jsonResponse({'deleted': 1});
+        default:
+          return jsonResponse({'error': 'not found'}, status: 404);
+      }
+    });
+    final chat = ChatController(
+      api: ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client),
+    );
+    addTearDown(chat.dispose);
+    await chat.start();
+    expect(chat.messages, hasLength(2));
+
+    final deleted = await chat.archiveRead('c1');
+
+    expect(deleted, 1);
+    expect(chat.messages.map((m) => m.id).toList(), ['2']);
+    expect(
+      mock.requests.any((r) => r.method == 'POST' && r.url.path == '/api/channels/c1/archive'),
+      isTrue,
+    );
+  });
+
+  test('SSE read unread and bulk delete events update state', () async {
+    var bulkReload = false;
+    final mock = RecordingMockClient((request) async {
+      switch (request.url.path) {
+        case '/api/channels':
+          return jsonResponse([channelJson(id: 'c1', name: 'general', unreadCount: 0)]);
+        case '/api/groups':
+          return jsonResponse([]);
+        case '/api/channels/c1/messages':
+          return jsonResponse(
+            bulkReload
+                ? [messageJson(id: 2, content: 'remaining', createdAt: 200, unread: true)]
+                : [
+                    messageJson(id: 1, content: 'one', createdAt: 100),
+                    messageJson(id: 2, content: 'two', createdAt: 200),
+                  ],
+          );
+        default:
+          return jsonResponse({'error': 'not found'}, status: 404);
+      }
+    });
+    final events = StreamController<RealtimeEvent>();
+    final chat = ChatController(
+      api: ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client),
+      eventStreamFactory: () => events.stream,
+    );
+    addTearDown(() async {
+      chat.dispose();
+      await events.close();
+    });
+    await chat.start();
+
+    events.add(
+      const RealtimeEvent(
+        type: RealtimeEventType.read,
+        channelId: 'c1',
+        readId: '1',
+        readUnread: true,
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(chat.messages.first.id, '1');
+    expect(chat.messages.first.unread, isTrue);
+    expect(chat.unreadFor(chat.channels.first), 1);
+
+    bulkReload = true;
+    events.add(
+      const RealtimeEvent(
+        type: RealtimeEventType.delete,
+        channelId: 'c1',
+        bulkDelete: true,
+      ),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(chat.messages.map((m) => m.id).toList(), ['2']);
+  });
+
 }

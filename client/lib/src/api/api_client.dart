@@ -238,6 +238,35 @@ class ApiClient {
     );
   }
 
+  /// Marks a message as unread (`POST /api/messages/{id}/unread`).
+  Future<void> markMessageUnread(String messageId) async {
+    await _requestJson(
+      'POST',
+      '/api/messages/${Uri.encodeComponent(messageId)}/unread',
+    );
+  }
+
+  /// Deletes a message (`DELETE /api/messages/{id}`).
+  Future<void> deleteMessage(String messageId) async {
+    await _requestJson(
+      'DELETE',
+      '/api/messages/${Uri.encodeComponent(messageId)}',
+    );
+  }
+
+  /// Permanently deletes read, non-awaiting messages in a channel
+  /// (`POST /api/channels/{id}/archive`) and returns the deleted count.
+  Future<int> archiveReadMessages(String channelId) async {
+    final data = await _requestJson(
+      'POST',
+      '/api/channels/${Uri.encodeComponent(channelId)}/archive',
+    );
+    if (data is Map && data['deleted'] is num) {
+      return (data['deleted'] as num).toInt();
+    }
+    return 0;
+  }
+
   /// Marks a channel as read (`POST /api/channels/{id}/read`). The server
   /// marks all unread messages read and dismisses the channel's notifications.
   Future<void> markChannelRead(String channelId) async {
