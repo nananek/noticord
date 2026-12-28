@@ -124,6 +124,7 @@ class ChatController extends ChangeNotifier {
     final current = selected;
     if (current != null) {
       unawaited(_cancelNotifications(current.id));
+      unawaited(_dismissChannelNotifications(current.id));
       await _loadMessages(current);
     }
     _started = true;
@@ -159,6 +160,7 @@ class ChatController extends ChangeNotifier {
     final current = selected;
     if (current != null) {
       unawaited(_cancelNotifications(current.id));
+      unawaited(_dismissChannelNotifications(current.id));
       await _loadMessages(current);
     }
     if (_disposed || _stopped || _suspended) return;
@@ -230,6 +232,7 @@ class ChatController extends ChangeNotifier {
 
   Future<void> selectChannel(Channel channel) async {
     unawaited(_cancelNotifications(channel.id));
+    unawaited(_dismissChannelNotifications(channel.id));
     final fresh = _channelById(channel.id) ?? channel;
     if (selected?.id == channel.id) {
       selected = fresh;
@@ -435,6 +438,7 @@ class ChatController extends ChangeNotifier {
             _replaceMessage(message);
           }
           unawaited(_cancelNotifications(event.channelId));
+          unawaited(_dismissChannelNotifications(event.channelId));
         } else {
           _bumpChannelCounts(event.channelId, message);
           unawaited(_showNotification(channel?.name ?? event.channelId, message));
@@ -551,6 +555,14 @@ class ChatController extends ChangeNotifier {
       await notifier.cancelForChannel(channelId);
     } catch (_) {
       // Notifications are best-effort.
+    }
+  }
+
+  Future<void> _dismissChannelNotifications(String channelId) async {
+    try {
+      await api.dismissChannelNotifications(channelId);
+    } catch (_) {
+      // Dismissing notifications is best-effort.
     }
   }
 

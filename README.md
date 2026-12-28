@@ -11,9 +11,10 @@ Embeds are rendered Discord-style in the history view.
 
 The Android app is distributed from a self-hosted F-Droid repository.
 It shows unread and awaiting counts in the channel list, lets you toggle notification sound in
-Settings (on by default), marks messages read individually (`POST /api/messages/{id}/read`),
-and lets `POST /api/channels/{id}/read` mark a whole channel read and dismiss its notifications.
-FCM messages are data-only so the app can display and cancel them locally.
+Settings (on by default), dismisses a channel's notifications when opened
+(`POST /api/channels/{id}/dismiss`), marks messages read individually
+(`POST /api/messages/{id}/read`), and lets `POST /api/channels/{id}/read` mark a whole channel read
+and dismiss its notifications. FCM messages are data-only so the app can display and cancel them locally.
 See [`client/README.md`](client/README.md).
 
 ```

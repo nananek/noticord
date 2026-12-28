@@ -10,9 +10,10 @@ noticord の URL を貼るだけで、自分のスマホ/PC に OS 通知が飛�
 
 Android アプリは自前の F-Droid リポジトリで配布しています。
 チャンネル一覧に未読・未対応件数のバッジを表示し、設定画面で通知音をオン/オフできます(既定は ON)。
-メッセージを開くと個別に既読になり(`POST /api/messages/{id}/read`)、チャンネルを一括で既読にする
-`POST /api/channels/{id}/read` では通知も閉じます。FCM は data-only で送り、アプリ側で表示・
-取り消しを行います。詳細は [`client/README.md`](client/README.md) を参照してください。
+チャンネルを開くと通知を閉じ(`POST /api/channels/{id}/dismiss`)、メッセージを開くと個別に既読に
+なります(`POST /api/messages/{id}/read`)。チャンネルを一括で既読にする `POST /api/channels/{id}/read`
+でも通知を閉じます。FCM は data-only で送り、アプリ側で表示・取り消しを行います。
+詳細は [`client/README.md`](client/README.md) を参照してください。
 
 ```
 https://nananek.github.io/noticord/fdroid/repo

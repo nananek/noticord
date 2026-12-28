@@ -2334,6 +2334,7 @@ async function selectChannel(id) {
   state.detailOpen = false;
   state.messages = [];
   dismissChannelNotifications(id);
+  api('/api/channels/' + encodeURIComponent(id) + '/dismiss', { method: 'POST' }).catch(() => {});
   const ch = state.channels.find((c) => c.id === id);
   renderChannelList();
   if (ch) {
@@ -3165,6 +3166,10 @@ function connectSSE() {
     }
     if (ev.type !== 'message') return;
     onLiveMessage(ev.channel_id, m);
+    if (ev.channel_id === state.current && !document.hidden) {
+      dismissChannelNotifications(ev.channel_id);
+      api('/api/channels/' + encodeURIComponent(ev.channel_id) + '/dismiss', { method: 'POST' }).catch(() => {});
+    }
     // 新着フィードバック(音 + バイブ)。チャンネル別の通知音設定に従う。
     const ch = state.channels.find((c) => c.id === ev.channel_id);
     if (!ch || ch.sound) notifyFeedback();

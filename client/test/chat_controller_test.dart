@@ -355,6 +355,9 @@ void main() {
           return jsonResponse([
             messageJson(id: 9, channelId: 'c2', content: 'ops', unread: true),
           ]);
+        case '/api/channels/c1/dismiss':
+        case '/api/channels/c2/dismiss':
+          return jsonResponse(null, status: 204);
         default:
           return jsonResponse({'error': 'not found'}, status: 404);
       }
@@ -388,6 +391,11 @@ void main() {
     expect(
       mock.requests.where((r) => r.url.path == '/api/channels/c2/read'),
       isEmpty,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      mock.requests.where((r) => r.url.path == '/api/channels/c2/dismiss' && r.method == 'POST'),
+      hasLength(1),
     );
   });
 

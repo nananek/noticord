@@ -238,12 +238,21 @@ class ApiClient {
     );
   }
 
-  /// Marks a channel as read (`POST /api/channels/{id}/read`) so the server
-  /// dismisses its active FCM notifications on registered devices.
+  /// Marks a channel as read (`POST /api/channels/{id}/read`). The server
+  /// marks all unread messages read and dismisses the channel's notifications.
   Future<void> markChannelRead(String channelId) async {
     await _requestJson(
       'POST',
       '/api/channels/${Uri.encodeComponent(channelId)}/read',
+    );
+  }
+
+  /// Dismisses a channel's active FCM notifications without changing message
+  /// read state (`POST /api/channels/{id}/dismiss`).
+  Future<void> dismissChannelNotifications(String channelId) async {
+    await _requestJson(
+      'POST',
+      '/api/channels/${Uri.encodeComponent(channelId)}/dismiss',
     );
   }
 

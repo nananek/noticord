@@ -39,6 +39,24 @@ func (s *server) markChannelRead(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// dismissChannel は POST /api/channels/{id}/dismiss。メッセージの既読状態は
+// 変えずに、そのチャンネルの表示中の通知だけを取り消す(チャンネルを開いた時用)。
+func (s *server) dismissChannel(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	ch, err := db.GetChannel(s.db, id)
+	if err != nil {
+		log.Printf("get channel for dismiss: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "server_error"})
+		return
+	}
+	if ch == nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "channel not found"})
+		return
+	}
+	s.dismissChannelNotifications(id)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // markMessageRead は POST /api/messages/{id}/read。未読なら既読にし、
 // 開いている画面へ read イベントを配信する(既読済みでも冪等)。
 func (s *server) markMessageRead(w http.ResponseWriter, r *http.Request) {

@@ -217,6 +217,18 @@ void main() {
     expect(request.headers['Authorization'], 'Bearer t');
   });
 
+  test('dismissChannelNotifications posts to the dismiss endpoint', () async {
+    final mock = RecordingMockClient((request) async => jsonResponse(null, status: 204));
+    final api = ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client);
+
+    await api.dismissChannelNotifications('c/1');
+
+    final request = mock.requests.single;
+    expect(request.method, 'POST');
+    expect(request.url.path, '/api/channels/c%2F1/dismiss');
+    expect(request.headers['Authorization'], 'Bearer t');
+  });
+
   test('setGroupCollapsed patches the group endpoint', () async {
     final mock = RecordingMockClient((request) async => jsonResponse({'ok': true}));
     final api = ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client);

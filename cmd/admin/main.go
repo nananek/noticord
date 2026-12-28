@@ -195,6 +195,7 @@ func (s *server) routes(static http.Handler) http.Handler {
 	mux.Handle("GET /api/channels/{id}/messages", s.protect(s.listChannelMessages))
 	mux.Handle("POST /api/channels/{id}/messages/clear", s.protect(s.clearChannelMessages))
 	mux.Handle("POST /api/channels/{id}/read", s.protect(s.markChannelRead))
+	mux.Handle("POST /api/channels/{id}/dismiss", s.protect(s.dismissChannel))
 
 	// Webhook / メッセージ単体操作
 	mux.Handle("DELETE /api/tokens/{id}", s.protect(s.deleteToken))

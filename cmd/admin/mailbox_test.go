@@ -120,6 +120,53 @@ func TestMarkChannelReadMarksMessagesAndPublishes(t *testing.T) {
 	}
 }
 
+func TestDismissChannelKeepsMessagesUnread(t *testing.T) {
+	d := newTestDB(t)
+	cfg := testAdminConfig(t)
+	sender, capt := newTestFCMSender(t)
+	s := &server{db: d, cfg: cfg, fcm: sender}
+	mux := s.routes(http.NotFoundHandler())
+	ch, err := db.CreateChannel(d, "alerts", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mid, err := db.AddMessage(d, db.Message{TokenID: "wh", ChannelID: ch.ID, Username: "grafana", Content: "alert", CreatedAt: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	registerFCMToken(t, d, "device-1", "fcm-token-1")
+	if err := db.UpsertActiveNotification(d, "device-1", ch.ID, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	cookie, _ := createTestSession(t, d)
+	unauth := doJSON(t, mux, http.MethodPost, "/api/channels/"+ch.ID+"/dismiss", nil)
+	if unauth.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated dismiss: status = %d", unauth.Code)
+	}
+	missing := doJSON(t, mux, http.MethodPost, "/api/channels/missing/dismiss", nil, cookie)
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("missing channel dismiss: status = %d", missing.Code)
+	}
+	rec := doJSON(t, mux, http.MethodPost, "/api/channels/"+ch.ID+"/dismiss", nil, cookie)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("dismiss: status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	active, err := db.ListActiveNotificationTokens(d, ch.ID)
+	if err != nil || len(active) != 0 {
+		t.Fatalf("active notifications after dismiss = %+v err=%v", active, err)
+	}
+	if len(capt.all()) != 1 {
+		t.Fatalf("dismiss fcm sends = %d, want 1", len(capt.all()))
+	}
+	m, err := db.GetMessage(d, mid)
+	if err != nil || m == nil {
+		t.Fatalf("get message: %v", err)
+	}
+	if m.ReadAt != 0 || !m.Unread {
+		t.Fatalf("dismiss must not mark messages read: %+v", m)
+	}
+}
+
 func TestChannelListAndMessagesIncludeMailboxFields(t *testing.T) {
 	d := newTestDB(t)
 	cfg := testAdminConfig(t)
