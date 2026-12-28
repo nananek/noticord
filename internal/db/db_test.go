@@ -526,6 +526,13 @@ INSERT INTO messages(id,token_id,channel_id,username,embeds,raw,content,created_
 	if err != nil || nullBot == nil || nullBot.TokenID != "" {
 		t.Fatalf("NULL token_id was not normalized: %#v, %v", nullBot, err)
 	}
+	var nullTokenIDs int
+	if err := d.QueryRow("SELECT COUNT(*) FROM messages WHERE token_id IS NULL").Scan(&nullTokenIDs); err != nil {
+		t.Fatal(err)
+	}
+	if nullTokenIDs != 0 {
+		t.Fatalf("messages with NULL token_id after migration = %d, want 0", nullTokenIDs)
+	}
 
 	unreadID, err := AddMessage(d, Message{TokenID: "wh", ChannelID: "legacy-ch", Username: "new", Content: "unread", CreatedAt: 1000})
 	if err != nil {
