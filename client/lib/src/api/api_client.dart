@@ -180,7 +180,7 @@ class ApiClient {
     return _parseList(data, ChannelGroup.fromJson);
   }
 
-  Future<List<Message>> fetchMessages(String channelId, {int limit = 100}) async {
+  Future<List<Message>> fetchMessages(String channelId, {int limit = 500}) async {
     final data = await _requestJson(
       'GET',
       '/api/channels/${Uri.encodeComponent(channelId)}/messages',
@@ -228,6 +228,14 @@ class ApiClient {
     } on ApiException catch (error) {
       throw InteractionException(error.message, statusCode: error.statusCode);
     }
+  }
+
+  /// Marks a message as read (`POST /api/messages/{id}/read`).
+  Future<void> markMessageRead(String messageId) async {
+    await _requestJson(
+      'POST',
+      '/api/messages/${Uri.encodeComponent(messageId)}/read',
+    );
   }
 
   /// Marks a channel as read (`POST /api/channels/{id}/read`) so the server

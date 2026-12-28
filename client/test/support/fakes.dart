@@ -136,6 +136,8 @@ Map<String, dynamic> channelJson({
   String groupId = '',
   bool notify = true,
   bool badge = true,
+  int unreadCount = 0,
+  int awaitingCount = 0,
 }) {
   return {
     'id': id,
@@ -147,6 +149,8 @@ Map<String, dynamic> channelJson({
     'sound': true,
     'badge': badge,
     'created_at': 1700000000,
+    'unread_count': unreadCount,
+    'awaiting_count': awaitingCount,
   };
 }
 
@@ -174,6 +178,9 @@ Map<String, dynamic> messageJson({
   String components = '[]',
   int createdAt = 1700000000,
   int editedAt = 0,
+  int readAt = 0,
+  bool awaiting = false,
+  bool unread = false,
 }) {
   return {
     'id': id,
@@ -185,5 +192,8 @@ Map<String, dynamic> messageJson({
     'components': components,
     'created_at': createdAt,
     if (editedAt > 0) 'edited_at': editedAt,
+    'read_at': readAt,
+    'awaiting': awaiting,
+    'unread': unread,
   };
 }

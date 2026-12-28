@@ -107,6 +107,7 @@ class _HomePageState extends State<HomePage> {
                   chat: chat,
                   onInteract: _handleInteract,
                   onOpenUrl: _openUrl,
+                  wide: wide,
                 );
                 if (wide) {
                   return Scaffold(

@@ -76,7 +76,7 @@ void main() {
 
       await chat.resumeEvents();
       expect(controllers, hasLength(2));
-      expect(chat.messages.map((m) => m.id), ['1', '2']);
+      expect(chat.messages.map((m) => m.id), ['2', '1']);
 
       controllers[1].add(
         RealtimeEvent(
@@ -86,7 +86,7 @@ void main() {
         ),
       );
       await Future<void>.delayed(Duration.zero);
-      expect(chat.messages.map((m) => m.id), ['1', '2', '3']);
+      expect(chat.messages.map((m) => m.id), ['3', '2', '1']);
     });
 
     test('resume without a preceding suspend is a no-op', () async {
