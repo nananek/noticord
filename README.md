@@ -10,10 +10,11 @@ Embeds are rendered Discord-style in the history view.
 ## Android client (F-Droid)
 
 The Android app is distributed from a self-hosted F-Droid repository.
-It shows unread counts in the channel list, lets you toggle notification sound in
-Settings (on by default), and dismisses a channel's notifications when you open it
-(`POST /api/channels/{id}/read`; FCM messages are data-only so the app can display
-and cancel them locally). See [`client/README.md`](client/README.md).
+It shows unread and awaiting counts in the channel list, lets you toggle notification sound in
+Settings (on by default), marks messages read individually (`POST /api/messages/{id}/read`),
+and lets `POST /api/channels/{id}/read` mark a whole channel read and dismiss its notifications.
+FCM messages are data-only so the app can display and cancel them locally.
+See [`client/README.md`](client/README.md).
 
 ```
 https://nananek.github.io/noticord/fdroid/repo
@@ -192,9 +193,13 @@ docker compose up -d --build
    Enable it on multiple devices to receive on all of them. The same tab also lets you send a test
    notification and toggle the notification sound on/off.
 3. Create a Discord-compatible URL with "Issue URL" and paste it into the Discord Webhook target of the sending service.
-4. Incoming notifications appear as OS notifications + the history. Opening a channel marks it read and
-   dismisses its notifications on registered devices (including FCM notifications on Android). Embeds
-   (title / description / fields / image / footer / color / basic Markdown) are rendered.
+4. Incoming notifications appear as OS notifications and in the mailbox-style history. The list is
+   ordered **awaiting → unread → other** (newest first within each group); opening a row shows the body
+   and marks that message read. Wide screens show the list above the body, while narrow screens switch
+   between the list and the message view. Awaiting applies to bot posts with interactive components and
+   clears when the bot edits the message. Opening a channel dismisses its notifications on registered
+   devices (including FCM notifications on Android). Embeds (title / description / fields / image /
+   footer / color / basic Markdown) are rendered.
 5. Manage passkeys, linked devices, and bots, and log out from the tabs in Settings. Create multiple named bots in the **Bots** tab; each can be renamed, have its token reissued, or be deleted. A token plaintext is shown only once when created or reissued.
 
 ### Discord compatibility
@@ -244,7 +249,8 @@ be the only component in its action row.
 
 The Web PWA and the Flutter client render both component types. A single-select menu submits as soon as an
 option is chosen; a menu with `max_values > 1` lets the user choose multiple options and submit them together.
-Button behavior is unchanged.
+Button behavior is unchanged. Bot posts containing interactive components are shown as "awaiting" at the
+top of the list, and editing the message clears the awaiting state.
 
 Interaction requests from the PWA and Flutter clients use `POST /api/messages/{id}/interact`:
 

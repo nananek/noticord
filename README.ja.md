@@ -9,9 +9,10 @@ noticord の URL を貼るだけで、自分のスマホ/PC に OS 通知が飛�
 ## Android クライアント(F-Droid)
 
 Android アプリは自前の F-Droid リポジトリで配布しています。
-チャンネル一覧に未読件数バッジを表示し、設定画面で通知音をオン/オフできます(既定は ON)。
-チャンネルを開くと既読になり、そのチャンネルの通知を閉じます(`POST /api/channels/{id}/read`。
-FCM は data-only で送り、アプリ側で表示・取り消しを行います)。詳細は [`client/README.md`](client/README.md) を参照してください。
+チャンネル一覧に未読・未対応件数のバッジを表示し、設定画面で通知音をオン/オフできます(既定は ON)。
+メッセージを開くと個別に既読になり(`POST /api/messages/{id}/read`)、チャンネルを一括で既読にする
+`POST /api/channels/{id}/read` では通知も閉じます。FCM は data-only で送り、アプリ側で表示・
+取り消しを行います。詳細は [`client/README.md`](client/README.md) を参照してください。
 
 ```
 https://nananek.github.io/noticord/fdroid/repo
@@ -186,9 +187,12 @@ docker compose up -d --build
 1. tailnet 経由で管理画面を開き、ユーザー名とパスワード(またはパスキー)でログインして、**ホーム画面に追加**で PWA 化する。
 2. サイドバー下部の **設定** を開き、**通知** タブで **「通知を有効化」**を押して通知を許可する。複数デバイスで有効化すれば全部に届きます。同じタブからテスト通知の送信や、通知音のオン/オフ切り替えができます。
 3. 「URL を発行」で Discord 互換 URL を作成し、送信元サービスの Discord Webhook 先に貼り付ける。
-4. 届いた通知は OS 通知と履歴に表示されます。チャンネルを開くと既読になり、登録済み端末の
-   そのチャンネルの通知(Android の FCM 通知を含む)が閉じます。embed(title / description / fields /
-   image / footer / 色 / 簡易 Markdown)を整形表示します。
+4. 届いた通知は OS 通知とメールボックス形式の履歴に表示されます。一覧は **未対応 → 未読 → その他** の
+   順(各グループ内は新しい順)に並び、行を開くと本文を表示して個別に既読になります。広い画面では
+   上に一覧・下に本文、スマホ幅では一覧と本文を切り替えます。未対応は Bot の interactive な
+   components 付き投稿に付き、Bot が編集すると解除されます。チャンネルを開くとそのチャンネルの
+   通知(Android の FCM 通知を含む)が閉じます。embed(title / description / fields / image / footer /
+   色 / 簡易 Markdown)を整形表示します。
 5. パスキー・連携済み端末・Bot の管理、ログアウトは設定モーダルの各タブから行えます。Bot は **Bot** タブで名前を付けて複数作成でき、名前変更・トークン再発行・削除ができます。トークンの平文は作成時と再発行時に一度だけ表示されます。
 
 ### Discord 互換について
@@ -233,7 +237,8 @@ components は REST API の応答と Gateway の `MESSAGE_CREATE` / `MESSAGE_UPD
 
 Web PWA と Flutter クライアントの両方がボタンと文字列セレクトを描画します。単一選択は選択した時点で
 即送信し、`max_values > 1` の場合は複数選んで送信ボタンでまとめて送信できます。ボタンの既存動作は
-変えません。
+変えません。interactive な components を含む Bot 投稿は「未対応」として一覧の先頭に表示され、
+Bot がそのメッセージを編集すると未対応が解除されます。
 
 PWA と Flutter クライアントは `POST /api/messages/{id}/interact` を使います。
 
