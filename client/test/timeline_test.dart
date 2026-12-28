@@ -14,24 +14,29 @@ import 'package:noticord_client/src/ui/timeline.dart';
 import 'support/fakes.dart';
 
 void main() {
-  testWidgets('Timeline stays at the bottom when an update grows a message', (
+  testWidgets('wide layout shows mailbox list and detail with prev/next and read', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(400, 600);
+    tester.view.physicalSize = const Size(1000, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
     final mock = RecordingMockClient((request) async {
       switch (request.url.path) {
         case '/api/channels':
-          return jsonResponse([channelJson(id: 'c1', name: 'general')]);
+          return jsonResponse([
+            channelJson(id: 'c1', name: 'general', unreadCount: 1, awaitingCount: 1),
+          ]);
         case '/api/groups':
           return jsonResponse([]);
         case '/api/channels/c1/messages':
           return jsonResponse([
-            for (var i = 30; i >= 1; i--)
-              messageJson(id: i, content: 'message $i'),
+            messageJson(id: 1, content: 'read body', createdAt: 300),
+            messageJson(id: 2, content: 'unread body', createdAt: 100, unread: true),
+            messageJson(id: 3, content: 'question body', createdAt: 150, awaiting: true),
           ]);
+        case '/api/messages/2/read':
+          return jsonResponse({'ok': true});
         default:
           return jsonResponse({'error': 'not found'}, status: 404);
       }
@@ -59,34 +64,141 @@ void main() {
             chat: chat,
             onInteract: (_, _, _) async {},
             onOpenUrl: (_) async {},
+            wide: true,
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    final scrollable = find.byType(Scrollable).first;
-    final position = tester.state<ScrollableState>(scrollable).position;
-    position.jumpTo(position.maxScrollExtent);
-    await tester.pumpAndSettle();
-    expect(position.maxScrollExtent - position.pixels, lessThan(120));
+    expect(chat.messages.map((m) => m.id).toList(), ['3', '2', '1']);
+    final awaitingY = tester.getTopLeft(find.byKey(const ValueKey('mail-row-3'))).dy;
+    final unreadY = tester.getTopLeft(find.byKey(const ValueKey('mail-row-2'))).dy;
+    final otherY = tester.getTopLeft(find.byKey(const ValueKey('mail-row-1'))).dy;
+    expect(awaitingY, lessThan(unreadY));
+    expect(unreadY, lessThan(otherY));
+    expect(find.text('未対応'), findsOneWidget);
+    expect(find.text('メッセージを選択してください'), findsOneWidget);
 
-    // An update event replaces the last message with a much taller one
-    // (this is what a component button press can trigger). The message
-    // count and the last id do not change.
-    final grown = Message.fromJson(
-      messageJson(id: 30, content: List.filled(40, 'grown line').join('\n')),
+    await tester.tap(find.byKey(const ValueKey('mail-row-2')));
+    await tester.pumpAndSettle();
+
+    expect(
+      mock.requests.where((r) => r.url.path == '/api/messages/2/read'),
+      hasLength(1),
     );
+    expect(chat.selectedMessageId, '2');
+    expect(chat.selectedMessage?.unread, isFalse);
+    expect(chat.unreadFor(chat.channels.first), 0);
+    // 既読化で末尾へ移動しても選択は維持される。
+    expect(chat.messages.map((m) => m.id).toList(), ['3', '1', '2']);
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('mail-row-2'))).dy,
+      greaterThan(tester.getTopLeft(find.byKey(const ValueKey('mail-row-1'))).dy),
+    );
+    expect(find.text('3 / 3'), findsOneWidget);
+    final prev = find.widgetWithText(TextButton, '前');
+    final next = find.widgetWithText(TextButton, '次');
+    expect(tester.widget<TextButton>(prev).onPressed, isNotNull);
+    expect(tester.widget<TextButton>(next).onPressed, isNull);
+
+    await tester.tap(prev);
+    await tester.pumpAndSettle();
+    expect(chat.selectedMessageId, '1');
+    expect(find.text('2 / 3'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, '前'));
+    await tester.pumpAndSettle();
+    expect(chat.selectedMessageId, '3');
+    expect(find.text('1 / 3'), findsOneWidget);
+    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, '前')).onPressed, isNull);
+
     events.add(
       RealtimeEvent(
         type: RealtimeEventType.update,
         channelId: 'c1',
-        message: grown,
+        message: Message.fromJson(
+          messageJson(id: 3, content: 'edited question', createdAt: 150),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(chat.selectedMessage?.content, 'edited question');
+    expect(find.text('edited question'), findsWidgets);
+  });
+
+  testWidgets('narrow layout opens detail page and back returns to the list', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final mock = RecordingMockClient((request) async {
+      switch (request.url.path) {
+        case '/api/channels':
+          return jsonResponse([channelJson(id: 'c1', name: 'general')]);
+        case '/api/groups':
+          return jsonResponse([]);
+        case '/api/channels/c1/messages':
+          return jsonResponse([
+            messageJson(id: 1, content: 'older', createdAt: 100),
+            messageJson(id: 2, content: 'newer', createdAt: 200),
+          ]);
+        default:
+          return jsonResponse({'error': 'not found'}, status: 404);
+      }
+    });
+    final chat = ChatController(
+      api: ApiClient(
+        baseUrl: 'https://noticord.example',
+        token: 't',
+        httpClient: mock.client,
+      ),
+    );
+    addTearDown(chat.dispose);
+    await chat.start();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildNoticordTheme(),
+        home: Scaffold(
+          body: Timeline(
+            chat: chat,
+            onInteract: (_, _, _) async {},
+            onOpenUrl: (_) async {},
+            wide: false,
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(position.maxScrollExtent - position.pixels, lessThan(1));
+    expect(find.text('newer'), findsOneWidget);
+    expect(find.text('older'), findsOneWidget);
+    expect(find.text('メッセージを選択してください'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('mail-row-2')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(MessageDetailPage), findsOneWidget);
+    expect(chat.selectedMessageId, '2');
+    expect(find.text('newer'), findsOneWidget);
+    final prev = find.widgetWithText(TextButton, '前');
+    final next = find.widgetWithText(TextButton, '次');
+    expect(tester.widget<TextButton>(prev).onPressed, isNull);
+    expect(tester.widget<TextButton>(next).onPressed, isNotNull);
+
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(chat.selectedMessageId, '1');
+    expect(find.text('older'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(MessageDetailPage), findsNothing);
+    expect(find.text('newer'), findsOneWidget);
+    expect(find.text('older'), findsOneWidget);
   });
 
   testWidgets('MessageTile keeps embed cards clear of the avatar', (

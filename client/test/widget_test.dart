@@ -114,14 +114,15 @@ void main() {
     addTearDown(chat.dispose);
     chat.channels = [
       Channel.fromJson(channelJson(id: 'c1', name: 'general')),
-      Channel.fromJson(channelJson(id: 'c2', name: 'alerts', groupId: 'g1')),
+      Channel.fromJson(
+        channelJson(id: 'c2', name: 'alerts', groupId: 'g1', unreadCount: 100, awaitingCount: 20),
+      ),
       Channel.fromJson(channelJson(id: 'c3', name: 'muted', groupId: 'g1', notify: false)),
     ];
     chat.groups = [
       ChannelGroup.fromJson(groupJson(id: 'g1', name: '運用', collapsed: true)),
     ];
     chat.selected = chat.channels.first;
-    chat.unread['c2'] = 120;
 
     await tester.pumpWidget(MaterialApp(
       theme: buildNoticordTheme(),
@@ -160,14 +161,11 @@ void main() {
     );
     addTearDown(chat.dispose);
     chat.channels = [
-      Channel.fromJson(channelJson(id: 'c1', name: 'general')),
-      Channel.fromJson(channelJson(id: 'c2', name: 'alerts')),
-      Channel.fromJson(channelJson(id: 'c3', name: 'silent', badge: false)),
+      Channel.fromJson(channelJson(id: 'c1', name: 'general', unreadCount: 3)),
+      Channel.fromJson(channelJson(id: 'c2', name: 'alerts', unreadCount: 2, awaitingCount: 2)),
+      Channel.fromJson(channelJson(id: 'c3', name: 'silent', badge: false, unreadCount: 5)),
     ];
     chat.selected = chat.channels.first;
-    chat.unread['c1'] = 3;
-    chat.unread['c2'] = 4;
-    chat.unread['c3'] = 5;
 
     final semantics = tester.ensureSemantics();
     try {
@@ -188,7 +186,7 @@ void main() {
 
       expect(find.text('3'), findsOneWidget);
       expect(find.text('4'), findsOneWidget);
-      expect(find.bySemanticsLabel(RegExp('未読 4 件')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('未読 2 件・未対応 2 件')), findsOneWidget);
       // badge=OFF のチャンネルは未読件数を表示しない。
       expect(find.text('5'), findsNothing);
     } finally {

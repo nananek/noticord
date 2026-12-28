@@ -26,7 +26,15 @@ void main() {
   test('fetchChannels calls the admin endpoint with a bearer token', () async {
     final mock = RecordingMockClient((request) async {
       return jsonResponse([
-        channelJson(id: 'c1', name: 'general', topic: '通知', groupId: 'g1', badge: false),
+        channelJson(
+          id: 'c1',
+          name: 'general',
+          topic: '通知',
+          groupId: 'g1',
+          badge: false,
+          unreadCount: 3,
+          awaitingCount: 1,
+        ),
         channelJson(id: 'c2', name: 'alerts', notify: false),
       ]);
     });
@@ -45,6 +53,8 @@ void main() {
     expect(channels[0].topic, '通知');
     expect(channels[0].groupId, 'g1');
     expect(channels[0].badge, isFalse);
+    expect(channels[0].unreadCount, 3);
+    expect(channels[0].awaitingCount, 1);
     expect(channels[1].notify, isFalse);
   });
 
@@ -85,6 +95,9 @@ void main() {
           content: '警告',
           embeds: embedJson,
           components: componentJson,
+          readAt: 1700000050,
+          awaiting: true,
+          unread: true,
         ),
       ]);
     });
@@ -108,6 +121,9 @@ void main() {
     expect(message.components.single.type, 1);
     expect(message.components.single.items.first.customId, 'ack:1');
     expect(message.components.single.items.last.isLinkButton, isTrue);
+    expect(message.readAt, 1700000050);
+    expect(message.awaiting, isTrue);
+    expect(message.unread, isTrue);
   });
 
   test('interact posts custom_id to the message interact endpoint', () async {
@@ -168,6 +184,27 @@ void main() {
     await expectLater(api.fetchChannels(), throwsA(isA<UnauthorizedException>()));
   });
 
+  test('fetchMessages requests 500 messages by default', () async {
+    final mock = RecordingMockClient((request) async => jsonResponse([]));
+    final api = ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client);
+
+    await api.fetchMessages('c1');
+
+    expect(mock.requests.single.url.queryParameters['limit'], '500');
+  });
+
+  test('markMessageRead posts to the message read endpoint', () async {
+    final mock = RecordingMockClient((request) async => jsonResponse({'ok': true}));
+    final api = ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client);
+
+    await api.markMessageRead('m/1');
+
+    final request = mock.requests.single;
+    expect(request.method, 'POST');
+    expect(request.url.path, '/api/messages/m%2F1/read');
+    expect(request.headers['Authorization'], 'Bearer t');
+  });
+
   test('markChannelRead posts to the channel read endpoint', () async {
     final mock = RecordingMockClient((request) async => jsonResponse(null, status: 204));
     final api = ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client);
@@ -177,6 +214,18 @@ void main() {
     final request = mock.requests.single;
     expect(request.method, 'POST');
     expect(request.url.path, '/api/channels/c%2F1/read');
+    expect(request.headers['Authorization'], 'Bearer t');
+  });
+
+  test('dismissChannelNotifications posts to the dismiss endpoint', () async {
+    final mock = RecordingMockClient((request) async => jsonResponse(null, status: 204));
+    final api = ApiClient(baseUrl: 'https://noticord.example', token: 't', httpClient: mock.client);
+
+    await api.dismissChannelNotifications('c/1');
+
+    final request = mock.requests.single;
+    expect(request.method, 'POST');
+    expect(request.url.path, '/api/channels/c%2F1/dismiss');
     expect(request.headers['Authorization'], 'Bearer t');
   });
 

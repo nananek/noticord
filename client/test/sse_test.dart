@@ -83,6 +83,21 @@ void main() {
       );
       expect(deleted?.type, RealtimeEventType.delete);
       expect(deleted?.deletedId, '7');
+
+      final readOne = RealtimeEvent.parse(
+        const SseEvent(data: '{"type":"read","channel_id":"c1","data":{"id":"7"}}'),
+      );
+      expect(readOne?.type, RealtimeEventType.read);
+      expect(readOne?.channelId, 'c1');
+      expect(readOne?.readId, '7');
+      expect(readOne?.readAll, isFalse);
+
+      final readAll = RealtimeEvent.parse(
+        const SseEvent(data: '{"type":"read","channel_id":"c1","data":{"all":true}}'),
+      );
+      expect(readAll?.type, RealtimeEventType.read);
+      expect(readAll?.readAll, isTrue);
+      expect(readAll?.readId, isNull);
     });
 
     test('ignores ready markers, unknown types and malformed payloads', () {

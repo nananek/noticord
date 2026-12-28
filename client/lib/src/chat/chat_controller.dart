@@ -29,12 +29,11 @@ class ChatController extends ChangeNotifier {
   /// Set by the UI layer to present a modal delivered over SSE.
   FutureOr<void> Function(ModalRequest request)? onModal;
 
-
   List<Channel> channels = const [];
   List<ChannelGroup> groups = const [];
   Channel? selected;
   List<Message> messages = const [];
-  final Map<String, int> unread = {};
+  String? selectedMessageId;
   bool loadingChannels = false;
   bool loadingMessages = false;
   String? loadError;
@@ -62,16 +61,46 @@ class ChatController extends ChangeNotifier {
   List<Channel> channelsInGroup(String groupId) =>
       channels.where((c) => c.groupId == groupId).toList(growable: false);
 
-  int unreadFor(Channel channel) => unread[channel.id] ?? 0;
+  int unreadFor(Channel channel) => channel.unreadCount;
+
+  int awaitingFor(Channel channel) => channel.awaitingCount;
+
+  int pendingFor(Channel channel) =>
+      channel.unreadCount + channel.awaitingCount;
 
   int groupUnread(ChannelGroup group) {
     var total = 0;
     for (final channel in channels) {
       if (channel.groupId == group.id && channel.badge) {
-        total += unread[channel.id] ?? 0;
+        total += pendingFor(channel);
       }
     }
     return total;
+  }
+
+  Message? get selectedMessage {
+    final id = selectedMessageId;
+    if (id == null) return null;
+    for (final message in messages) {
+      if (message.id == id) return message;
+    }
+    return null;
+  }
+
+  int get selectedMessageIndex {
+    final id = selectedMessageId;
+    if (id == null) return -1;
+    for (var i = 0; i < messages.length; i++) {
+      if (messages[i].id == id) return i;
+    }
+    return -1;
+  }
+
+  bool get hasPreviousMessage => selectedMessageIndex > 0;
+
+  bool get hasNextMessage {
+    final index = selectedMessageIndex;
+    return index >= 0 && index < messages.length - 1;
   }
 
   /// Loads channels/groups, opens the first channel and starts SSE updates.
@@ -95,7 +124,7 @@ class ChatController extends ChangeNotifier {
     final current = selected;
     if (current != null) {
       unawaited(_cancelNotifications(current.id));
-      unawaited(_markChannelRead(current.id));
+      unawaited(_dismissChannelNotifications(current.id));
       await _loadMessages(current);
     }
     _started = true;
@@ -131,7 +160,7 @@ class ChatController extends ChangeNotifier {
     final current = selected;
     if (current != null) {
       unawaited(_cancelNotifications(current.id));
-      unawaited(_markChannelRead(current.id));
+      unawaited(_dismissChannelNotifications(current.id));
       await _loadMessages(current);
     }
     if (_disposed || _stopped || _suspended) return;
@@ -164,7 +193,14 @@ class ChatController extends ChangeNotifier {
       groups = fetchedGroups;
       if (selected == null || !channels.any((c) => c.id == selected!.id)) {
         selected = channels.isEmpty ? null : channels.first;
+        selectedMessageId = null;
         messages = const [];
+      } else {
+        selected = _channelById(selected!.id) ?? selected;
+        if (selectedMessageId != null &&
+            !messages.any((m) => m.id == selectedMessageId)) {
+          selectedMessageId = null;
+        }
       }
     } on UnauthorizedException {
       loadingChannels = false;
@@ -196,18 +232,19 @@ class ChatController extends ChangeNotifier {
 
   Future<void> selectChannel(Channel channel) async {
     unawaited(_cancelNotifications(channel.id));
-    unawaited(_markChannelRead(channel.id));
+    unawaited(_dismissChannelNotifications(channel.id));
+    final fresh = _channelById(channel.id) ?? channel;
     if (selected?.id == channel.id) {
-      unread[channel.id] = 0;
+      selected = fresh;
       _notify();
       return;
     }
-    selected = channel;
-    unread[channel.id] = 0;
+    selected = fresh;
+    selectedMessageId = null;
     messages = const [];
     loadMessageError = null;
     _notify();
-    await _loadMessages(channel);
+    await _loadMessages(fresh);
   }
 
   Future<void> _loadMessages(Channel channel) async {
@@ -215,9 +252,14 @@ class ChatController extends ChangeNotifier {
     loadMessageError = null;
     _notify();
     try {
-      final fetched = await api.fetchMessages(channel.id);
+      final fetched = await api.fetchMessages(channel.id, limit: 500);
       if (_disposed || selected?.id != channel.id) return;
-      messages = fetched.reversed.toList(growable: false);
+      final sorted = [...fetched]..sort(_compareMessages);
+      messages = sorted;
+      if (selectedMessageId != null &&
+          !messages.any((m) => m.id == selectedMessageId)) {
+        selectedMessageId = null;
+      }
     } on UnauthorizedException {
       loadingMessages = false;
       _notify();
@@ -229,6 +271,141 @@ class ChatController extends ChangeNotifier {
     }
     if (selected?.id == channel.id) loadingMessages = false;
     _notify();
+  }
+
+  static int _messageRank(Message message) {
+    if (message.awaiting) return 0;
+    if (message.unread) return 1;
+    return 2;
+  }
+
+  static int _compareIdsDesc(String a, String b) {
+    final ai = int.tryParse(a);
+    final bi = int.tryParse(b);
+    if (ai != null && bi != null) return bi.compareTo(ai);
+    return b.compareTo(a);
+  }
+
+  static int _compareMessages(Message a, Message b) {
+    final byRank = _messageRank(a).compareTo(_messageRank(b));
+    if (byRank != 0) return byRank;
+    final byCreated = b.createdAt.compareTo(a.createdAt);
+    if (byCreated != 0) return byCreated;
+    return _compareIdsDesc(a.id, b.id);
+  }
+
+  Message? _messageById(String id) {
+    for (final message in messages) {
+      if (message.id == id) return message;
+    }
+    return null;
+  }
+
+  void _replaceMessage(Message message) {
+    final index = messages.indexWhere((m) => m.id == message.id);
+    if (index < 0) return;
+    final next = [...messages];
+    next[index] = message;
+    next.sort(_compareMessages);
+    messages = next;
+  }
+
+  void _updateChannelCounts(
+    String channelId, {
+    int? unread,
+    int? awaiting,
+    int unreadDelta = 0,
+    int awaitingDelta = 0,
+  }) {
+    final index = channels.indexWhere((c) => c.id == channelId);
+    if (index < 0) return;
+    final current = channels[index];
+    final nextUnread = unread ?? current.unreadCount + unreadDelta;
+    final nextAwaiting = awaiting ?? current.awaitingCount + awaitingDelta;
+    final updated = current.copyWith(
+      unreadCount: nextUnread < 0 ? 0 : nextUnread,
+      awaitingCount: nextAwaiting < 0 ? 0 : nextAwaiting,
+    );
+    final next = [...channels];
+    next[index] = updated;
+    channels = next;
+    if (selected?.id == channelId) selected = updated;
+  }
+
+  /// Selects a message in the mailbox list. Selecting an unread message
+  /// immediately marks it read locally and POSTs `/api/messages/{id}/read`.
+  Future<void> selectMessage(Object messageOrId) async {
+    final id = messageOrId is Message ? messageOrId.id : messageOrId.toString();
+    final message = _messageById(id);
+    if (message == null) return;
+    selectedMessageId = message.id;
+    var markRead = false;
+    if (message.unread) {
+      markRead = true;
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      _replaceMessage(message.copyWith(unread: false, readAt: now == 0 ? 1 : now));
+      _updateChannelCounts(message.channelId, unreadDelta: -1);
+    }
+    _notify();
+    if (markRead) {
+      try {
+        await api.markMessageRead(id);
+      } catch (_) {
+        // Marking read is best-effort; the message stays visible locally.
+      }
+    }
+  }
+
+  Future<void> selectPreviousMessage() async {
+    final index = selectedMessageIndex;
+    if (index <= 0) return;
+    await selectMessage(messages[index - 1].id);
+  }
+
+  Future<void> selectNextMessage() async {
+    final index = selectedMessageIndex;
+    if (index < 0 || index >= messages.length - 1) return;
+    await selectMessage(messages[index + 1].id);
+  }
+
+  void _bumpChannelCounts(String channelId, Message message) {
+    if (!message.unread && !message.awaiting) return;
+    _updateChannelCounts(
+      channelId,
+      unreadDelta: message.unread ? 1 : 0,
+      awaitingDelta: message.awaiting ? 1 : 0,
+    );
+  }
+
+  void _applyReadEvent(RealtimeEvent event) {
+    final channel = _channelById(event.channelId);
+    if (channel == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final readAt = now == 0 ? 1 : now;
+    if (event.readAll) {
+      _updateChannelCounts(event.channelId, unread: 0);
+      if (selected?.id == event.channelId) {
+        final next = [
+          for (final m in messages)
+            if (m.unread) m.copyWith(unread: false, readAt: readAt) else m,
+        ]..sort(_compareMessages);
+        messages = next;
+      }
+      return;
+    }
+    final id = event.readId;
+    if (id == null || id.isEmpty) return;
+    if (selected?.id == event.channelId) {
+      final message = _messageById(id);
+      if (message != null) {
+        if (message.unread) {
+          _replaceMessage(message.copyWith(unread: false, readAt: readAt));
+          _updateChannelCounts(event.channelId, unreadDelta: -1);
+        }
+        return;
+      }
+    }
+    _updateChannelCounts(event.channelId, unreadDelta: -1);
   }
 
   void _subscribeEvents() {
@@ -255,36 +432,80 @@ class ChatController extends ChangeNotifier {
         final channel = _channelById(event.channelId);
         if (selected?.id == event.channelId) {
           if (!messages.any((m) => m.id == message.id)) {
-            messages = [...messages, message];
+            messages = [...messages, message]..sort(_compareMessages);
+            _bumpChannelCounts(event.channelId, message);
+          } else {
+            _replaceMessage(message);
           }
-          // 開いているチャンネルに届いたメッセージは既読として扱い、
-          // 表示中の通知も閉じる(サーバー側の通知管理にも伝える)。
           unawaited(_cancelNotifications(event.channelId));
-          unawaited(_markChannelRead(event.channelId));
+          unawaited(_dismissChannelNotifications(event.channelId));
         } else {
-          if (channel != null) {
-            unread[event.channelId] = (unread[event.channelId] ?? 0) + 1;
-          }
+          _bumpChannelCounts(event.channelId, message);
           unawaited(_showNotification(channel?.name ?? event.channelId, message));
         }
+        _notify();
+      case RealtimeEventType.read:
+        _applyReadEvent(event);
         _notify();
       case RealtimeEventType.update:
         final message = event.message;
         if (message == null) return;
+        final channel = _channelById(event.channelId);
         if (selected?.id == event.channelId) {
-          final index = messages.indexWhere((m) => m.id == message.id);
-          if (index >= 0) {
-            final next = [...messages];
-            next[index] = message;
-            messages = next;
+          final old = _messageById(message.id);
+          if (old != null) {
+            var unreadDelta = 0;
+            var awaitingDelta = 0;
+            if (old.awaiting && !message.awaiting) awaitingDelta = -1;
+            if (!old.awaiting && message.awaiting) awaitingDelta = 1;
+            if (old.unread && !message.unread) unreadDelta = -1;
+            if (!old.unread && message.unread) unreadDelta = 1;
+            _replaceMessage(message);
+            if (unreadDelta != 0 || awaitingDelta != 0) {
+              _updateChannelCounts(
+                event.channelId,
+                unreadDelta: unreadDelta,
+                awaitingDelta: awaitingDelta,
+              );
+            }
+          } else if (!message.awaiting && channel != null) {
+            _updateChannelCounts(event.channelId, awaitingDelta: -1);
           }
+        } else if (!message.awaiting && channel != null) {
+          _updateChannelCounts(event.channelId, awaitingDelta: -1);
         }
         _notify();
       case RealtimeEventType.delete:
-        if (selected?.id != event.channelId) return;
         final deletedId = event.deletedId;
         if (deletedId == null) return;
-        messages = messages.where((m) => m.id != deletedId).toList(growable: false);
+        if (selected?.id == event.channelId) {
+          final index = messages.indexWhere((m) => m.id == deletedId);
+          if (index >= 0) {
+            final old = messages[index];
+            final next = [...messages]..removeAt(index);
+            messages = next;
+            if (old.unread || old.awaiting) {
+              _updateChannelCounts(
+                event.channelId,
+                unreadDelta: old.unread ? -1 : 0,
+                awaitingDelta: old.awaiting ? -1 : 0,
+              );
+            }
+            if (selectedMessageId == deletedId) {
+              if (messages.isEmpty) {
+                selectedMessageId = null;
+              } else {
+                final neighbor = messages[index < messages.length
+                    ? index
+                    : messages.length - 1];
+                selectedMessageId = neighbor.id;
+                if (neighbor.unread) {
+                  unawaited(selectMessage(neighbor.id));
+                }
+              }
+            }
+          }
+        }
         _notify();
       case RealtimeEventType.modal:
         final request = event.modal;
@@ -337,11 +558,11 @@ class ChatController extends ChangeNotifier {
     }
   }
 
-  Future<void> _markChannelRead(String channelId) async {
+  Future<void> _dismissChannelNotifications(String channelId) async {
     try {
-      await api.markChannelRead(channelId);
+      await api.dismissChannelNotifications(channelId);
     } catch (_) {
-      // Read/dismissal is best-effort; opening the channel still works.
+      // Dismissing notifications is best-effort.
     }
   }
 
@@ -360,7 +581,7 @@ class ChatController extends ChangeNotifier {
       await _notifyUnauthorized();
       return 'ログインが必要です';
     } on InteractionException catch (error) {
-      if (error.code == 'bot_not_connected') return 'ボットが接続されていません';
+      if (error.code == 'bot_not_connected') return 'ボットが接続していません';
       return '操作を送信できませんでした';
     } catch (_) {
       return '操作を送信できませんでした';
@@ -395,7 +616,7 @@ class ChatController extends ChangeNotifier {
     } on InteractionException catch (error) {
       switch (error.code) {
         case 'bot_not_connected':
-          return 'ボットが接続されていません';
+          return 'ボットが接続していません';
         case 'missing_required':
           return '必須項目を入力してください';
         case 'value_too_long':

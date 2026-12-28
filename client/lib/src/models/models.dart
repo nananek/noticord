@@ -55,6 +55,8 @@ class Channel {
     required this.sound,
     required this.badge,
     required this.createdAt,
+    this.unreadCount = 0,
+    this.awaitingCount = 0,
   });
 
   factory Channel.fromJson(Map<String, dynamic> json) {
@@ -68,6 +70,8 @@ class Channel {
       sound: _asBool(json['sound'], true),
       badge: _asBool(json['badge'], true),
       createdAt: _asInt(json['created_at']),
+      unreadCount: _asInt(json['unread_count']),
+      awaitingCount: _asInt(json['awaiting_count']),
     );
   }
 
@@ -80,6 +84,24 @@ class Channel {
   final bool sound;
   final bool badge;
   final int createdAt;
+  final int unreadCount;
+  final int awaitingCount;
+
+  Channel copyWith({int? unreadCount, int? awaitingCount}) {
+    return Channel(
+      id: id,
+      name: name,
+      topic: topic,
+      position: position,
+      groupId: groupId,
+      notify: notify,
+      sound: sound,
+      badge: badge,
+      createdAt: createdAt,
+      unreadCount: unreadCount ?? this.unreadCount,
+      awaitingCount: awaitingCount ?? this.awaitingCount,
+    );
+  }
 }
 
 /// A channel group (category) as returned by `GET /api/groups`.
@@ -308,6 +330,9 @@ class Message {
     required this.components,
     required this.createdAt,
     required this.editedAt,
+    this.readAt = 0,
+    this.awaiting = false,
+    this.unread = false,
   });
 
   factory Message.fromJson(Map<String, dynamic> json) {
@@ -321,6 +346,9 @@ class Message {
       components: ComponentRow.listFromJson(json['components']),
       createdAt: _asInt(json['created_at']),
       editedAt: _asInt(json['edited_at']),
+      readAt: _asInt(json['read_at']),
+      awaiting: _asBool(json['awaiting']),
+      unread: _asBool(json['unread']),
     );
   }
 
@@ -333,6 +361,26 @@ class Message {
   final List<ComponentRow> components;
   final int createdAt;
   final int editedAt;
+  final int readAt;
+  final bool awaiting;
+  final bool unread;
+
+  Message copyWith({int? readAt, bool? awaiting, bool? unread}) {
+    return Message(
+      id: id,
+      channelId: channelId,
+      username: username,
+      avatar: avatar,
+      content: content,
+      embeds: embeds,
+      components: components,
+      createdAt: createdAt,
+      editedAt: editedAt,
+      readAt: readAt ?? this.readAt,
+      awaiting: awaiting ?? this.awaiting,
+      unread: unread ?? this.unread,
+    );
+  }
 
   String get initial {
     final name = username.isEmpty ? 'noticord' : username;

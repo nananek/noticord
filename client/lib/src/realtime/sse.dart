@@ -58,7 +58,7 @@ class SseDecoder {
   }
 }
 
-enum RealtimeEventType { message, update, delete, modal }
+enum RealtimeEventType { message, update, delete, read, modal }
 
 /// A parsed event from `GET /api/events`.
 class RealtimeEvent {
@@ -67,6 +67,8 @@ class RealtimeEvent {
     required this.channelId,
     this.message,
     this.deletedId,
+    this.readId,
+    this.readAll = false,
     this.modal,
   });
 
@@ -74,6 +76,8 @@ class RealtimeEvent {
   final String channelId;
   final Message? message;
   final String? deletedId;
+  final String? readId;
+  final bool readAll;
   final ModalRequest? modal;
 
   /// Parses the server payload `{type, channel_id, data}`. Returns null for
@@ -117,6 +121,19 @@ class RealtimeEvent {
           type: RealtimeEventType.delete,
           channelId: channelId,
           deletedId: deletedId,
+        );
+      case 'read':
+        var readAll = false;
+        String? readId;
+        if (data is Map) {
+          readAll = data['all'] == true;
+          if (data['id'] != null) readId = data['id'].toString();
+        }
+        return RealtimeEvent(
+          type: RealtimeEventType.read,
+          channelId: channelId,
+          readId: readId,
+          readAll: readAll,
         );
       case 'modal':
         if (data is! Map) return null;

@@ -12,17 +12,24 @@ noticord のクライアントアプリです。対象プラットフォーム�
 - 初回画面: 接続先 URL の入力と保存、ログイン開始(システムブラウザを開く)。保存した URL は次回起動時やログアウト後も引き継がれます
 - ログイン: `noticord://auth` のディープリンクを受け、state を検証してコードを交換
 - デバイストークンは `flutter_secure_storage` に保存(平文ファイルには置かない)
-- チャンネル一覧(グループで分類、折りたたみ、未読件数バッジ、ミュート表示)。
-  未読バッジは `channel.badge` が ON のチャンネルに表示し、折りたたみ中の
-  グループ見出しには配下の未読件数を合算して表示します
-- メッセージ一覧(本文、embed のタイトル・説明、時刻、編集済み表示)
-- ボタン components の表示と押下(`POST /api/messages/{id}/interact`、body は `{"custom_id": "..."}`)
+- チャンネル一覧(グループで分類、折りたたみ、未読 + 未対応バッジ、ミュート表示)。
+  未読バッジは `channel.badge` が ON のチャンネルに表示し、未対応がある場合は色で区別します。
+  折りたたみ中のグループ見出しには配下の未読 + 未対応件数を合算して表示します
+- メールボックス形式のメッセージ一覧(未対応 → 未読 → その他の順、各グループ内は新しい順)。
+  行には未対応/未読の表示、送信者、時刻、本文または embed のプレビューを出し、選択中はハイライトします。
+  広い画面は一覧と本文を上下に表示し、狭い画面は一覧から詳細ページへ遷移します
+- メッセージ詳細(本文、embed、添付、時刻、編集済み表示、前/次メッセージ移動)。
+  未読メッセージを選択すると `POST /api/messages/{id}/read` で既読にします
+- 本文の既存描画(`MessageTile`)を再利用し、ボタン components の表示と押下
+  (`POST /api/messages/{id}/interact`、body は `{"custom_id": "..."}`)、質問モーダルにも対応します
 - リアルタイム更新: `GET /api/events` への SSE 接続(Bearer 認証、指数バックオフで自動再接続)
 - 新着メッセージの通知(前面では SSE のローカル通知、背面・終了時は FCM)。
   FCM は data-only で送り、バックグラウンドハンドラがローカル通知として表示します
 - 通知音の ON/OFF(設定画面、既定は ON)。通知の表示 ON/OFF とは独立して切り替えます
-- チャンネルを開くと既読にして、そのチャンネルの通知を閉じます。`POST /api/channels/{id}/read`
-  でサーバー側の表示中通知管理もクリアし、登録端末へ FCM の dismiss を送ります
+- チャンネルを開くと、メッセージを既読にせずにそのチャンネルの通知を閉じます。
+  `POST /api/channels/{id}/dismiss` でサーバー側の表示中通知管理もクリアし、登録端末へ
+  FCM の dismiss を送ります。チャンネル内の未読を一括で既読にするのは
+  `POST /api/channels/{id}/read` です
 - Android の SSE はアプリが前面にある間だけ接続し、背面では切断する
 
 ## サーバーとの契約
@@ -44,14 +51,17 @@ noticord のクライアントアプリです。対象プラットフォーム�
 | チャンネル一覧 | `GET /api/channels` |
 | グループ一覧 | `GET /api/groups` |
 | グループ折りたたみ | `PATCH /api/groups/{id}` (`{"collapsed": bool}`) |
-| メッセージ一覧 | `GET /api/channels/{id}/messages?limit=100` |
+| メッセージ一覧 | `GET /api/channels/{id}/messages?limit=500` |
+| メッセージ既読 | `POST /api/messages/{id}/read` (`{"ok": true}`) |
 | ボタン押下 | `POST /api/messages/{id}/interact` (`{"custom_id": "..."}`) |
-| チャンネル既読 | `POST /api/channels/{id}/read` (204、そのチャンネルの FCM 通知を dismiss) |
+| チャンネル既読 | `POST /api/channels/{id}/read` (204、未読を一括既読にし、FCM 通知も dismiss) |
+| チャンネル通知消去 | `POST /api/channels/{id}/dismiss` (204、既読状態は変えず FCM 通知のみ dismiss) |
 | リアルタイム更新 | `GET /api/events` (SSE) |
 | コード交換 | `POST /api/app-auth/exchange` (`{"code": "..."}`) |
 
-SSE は `data: {"type": "message"|"update"|"delete", "channel_id": "...", "data": ...}`
-形式で、接続直後に `event: ready` と keepalive コメント行が届きます。
+SSE は `data: {"type": "message"|"update"|"delete"|"read"|"modal", "channel_id": "...", "data": ...}`
+形式で、接続直後に `event: ready` と keepalive コメント行が届きます。`read` は
+`{"id": "..."}` または一括既読の `{"all": true}` を持ち、サイドバーと一覧の未読表示を更新します。
 
 ## 通知と接続維持
 
@@ -181,7 +191,7 @@ client/
 │       ├── notifications/   ローカル通知
 │       ├── platform/        外部ブラウザ・フォアグラウンドサービス
 │       ├── realtime/        SSE パーサーと再接続クライアント
-│       ├── ui/              画面(接続、チャンネル一覧、タイムライン)
+│       ├── ui/              画面(接続、チャンネル一覧、メールボックス一覧・本文)
 │       ├── app.dart         MaterialApp とディープリンク受信
 │       ├── app_controller.dart  セッション/ログイン状態
 │       └── theme.dart       PWA に合わせた配色とタイポグラフィ

@@ -981,6 +981,9 @@ func (s *server) createBotMessage(bot *db.Bot, channelID, content, embeds, compo
 		return nil, err
 	}
 	m.ID = mid
+	if full, err := db.GetMessage(s.db, mid); err == nil && full != nil {
+		m = *full
+	}
 	readGen, readGenSet := int64(0), false
 	if s.fcm != nil {
 		if ch, err := db.GetChannel(s.db, channelID); err == nil && ch != nil && ch.Notify {
@@ -1048,6 +1051,7 @@ func (s *server) updateMessageFields(m *db.Message, content, embeds, components,
 	m.Components = components
 	m.Raw = raw
 	m.EditedAt = edited
+	m.Awaiting = false
 	if s.broker != nil {
 		s.broker.Publish(broker.Event{Type: "update", ChannelID: m.ChannelID, Data: *m})
 	}

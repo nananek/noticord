@@ -147,16 +147,20 @@ class ChannelSidebar extends StatelessWidget {
     return ListView(padding: const EdgeInsets.all(8), children: children);
   }
 
-  Widget _badge(int count) {
+  Widget _badge(int count, {int awaitingCount = 0}) {
     return Semantics(
-      label: '未読 $count 件',
+      label: awaitingCount > 0
+          ? '未読 ${count - awaitingCount} 件・未対応 $awaitingCount 件'
+          : '未読 $count 件',
       excludeSemantics: true,
       child: Container(
         margin: const EdgeInsets.only(left: 6),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
         constraints: const BoxConstraints(minWidth: 24),
         decoration: BoxDecoration(
-          color: NoticordColors.accent,
+          color: awaitingCount > 0
+              ? NoticordColors.danger
+              : NoticordColors.accent,
           borderRadius: BorderRadius.circular(999),
         ),
         child: Text(
@@ -176,7 +180,9 @@ class ChannelSidebar extends StatelessWidget {
   Widget _channelTile(Channel channel, {bool inGroup = false}) {
     final active = chat.selected?.id == channel.id;
     final unread = chat.unreadFor(channel);
-    final showBadge = channel.badge && unread > 0;
+    final awaiting = chat.awaitingFor(channel);
+    final total = unread + awaiting;
+    final showBadge = channel.badge && total > 0;
     return Padding(
       padding: EdgeInsets.only(left: inGroup ? 8 : 0, bottom: 2),
       child: Material(
@@ -228,7 +234,7 @@ class ChannelSidebar extends StatelessWidget {
                       ),
                     ),
                   ),
-                if (showBadge) _badge(unread),
+                if (showBadge) _badge(total, awaitingCount: awaiting),
               ],
             ),
           ),

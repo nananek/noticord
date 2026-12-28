@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_controller.dart';
@@ -6,126 +8,61 @@ import '../theme.dart';
 import 'component_buttons.dart';
 import 'message_tile.dart';
 
-class Timeline extends StatefulWidget {
+/// Short single-line preview for a mailbox row: body text, or the first
+/// embed's title/description when the body is empty.
+String mailboxPreviewText(Message message) {
+  String collapse(String value) =>
+      value.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final content = collapse(message.content);
+  if (content.isNotEmpty) return content;
+  for (final embed in message.embeds) {
+    final parts = <String>[];
+    if (embed.title.trim().isNotEmpty) parts.add(embed.title);
+    if (embed.description.trim().isNotEmpty) parts.add(embed.description);
+    final combined = collapse(parts.join(' '));
+    if (combined.isNotEmpty) return combined;
+  }
+  return '';
+}
+
+/// Mailbox-style message list with the message body below it on wide
+/// screens, or a navigable list/detail pair on narrow screens.
+class Timeline extends StatelessWidget {
   const Timeline({
     super.key,
     required this.chat,
     required this.onInteract,
     required this.onOpenUrl,
+    this.wide,
   });
 
   final ChatController chat;
   final InteractCallback onInteract;
   final OpenUrlCallback onOpenUrl;
+  final bool? wide;
 
-  @override
-  State<Timeline> createState() => _TimelineState();
-}
-
-class _TimelineState extends State<Timeline> {
-  final ScrollController _scroll = ScrollController();
-  bool _showJump = false;
-  String? _lastSelectedId;
-  int _lastMessageCount = 0;
-  String? _lastMessageId;
-  List<Message>? _lastMessages;
-
-  @override
-  void initState() {
-    super.initState();
-    _snapshot();
-    _scroll.addListener(_onScroll);
-    widget.chat.addListener(_onChatChanged);
-  }
-
-  @override
-  void didUpdateWidget(covariant Timeline oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.chat != widget.chat) {
-      oldWidget.chat.removeListener(_onChatChanged);
-      widget.chat.addListener(_onChatChanged);
-      _snapshot();
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.chat.removeListener(_onChatChanged);
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  void _snapshot() {
-    final chat = widget.chat;
-    _lastSelectedId = chat.selected?.id;
-    _lastMessageCount = chat.messages.length;
-    _lastMessageId = chat.messages.isEmpty ? null : chat.messages.last.id;
-    _lastMessages = chat.messages;
-  }
-
-  void _onScroll() {
-    if (!_scroll.hasClients) return;
-    final pos = _scroll.position;
-    final show = pos.maxScrollExtent - pos.pixels >= 120;
-    if (show != _showJump) setState(() => _showJump = show);
-  }
-
-  void _jumpToLatest() {
-    if (!_scroll.hasClients) return;
-    _scroll.animateTo(
-      _scroll.position.maxScrollExtent,
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeOut,
+  void _openDetail(BuildContext context, Message message) {
+    unawaited(chat.selectMessage(message.id));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MessageDetailPage(
+          chat: chat,
+          onInteract: onInteract,
+          onOpenUrl: onOpenUrl,
+        ),
+      ),
     );
-  }
-
-  void _onChatChanged() {
-    final chat = widget.chat;
-    final selectedId = chat.selected?.id;
-    final count = chat.messages.length;
-    final lastId = count == 0 ? null : chat.messages.last.id;
-    final channelChanged = selectedId != _lastSelectedId;
-    final appended = count > _lastMessageCount && lastId != _lastMessageId;
-    final listChanged = !identical(chat.messages, _lastMessages);
-    // Whether the user is at the bottom must be read before the list
-    // rebuilds: after the rebuild, maxScrollExtent already reflects the
-    // new content and the old reading position is lost.
-    final wasAtBottom =
-        _scroll.hasClients &&
-        _scroll.position.maxScrollExtent - _scroll.position.pixels < 120;
-    _lastSelectedId = selectedId;
-    _lastMessageCount = count;
-    _lastMessageId = lastId;
-    _lastMessages = chat.messages;
-    if (channelChanged) {
-      if (_showJump) setState(() => _showJump = false);
-      _scrollToBottom();
-    } else if (appended || (wasAtBottom && listChanged)) {
-      // Follow changes only while the user is already at the bottom.
-      // This covers updates to an existing message as well as appends:
-      // a component button press can change a message's height through
-      // an update event, and keeping the old offset would shift the
-      // view up even though the user was reading the latest messages.
-      // When they are reading older messages, keep their place; the
-      // scroll listener offers the jump button instead.
-      if (!_scroll.hasClients) {
-        if (appended) _scrollToBottom();
-      } else if (wasAtBottom) {
-        _scrollToBottom();
-      }
-    }
-  }
-
-  void _scrollToBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients) return;
-      _scroll.jumpTo(_scroll.position.maxScrollExtent);
-    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final chat = widget.chat;
+    return AnimatedBuilder(
+      animation: chat,
+      builder: (context, _) => _buildContent(context),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     if (chat.selected == null) {
       return Center(
         child: Padding(
@@ -142,11 +79,10 @@ class _TimelineState extends State<Timeline> {
         child: CircularProgressIndicator(color: NoticordColors.accent),
       );
     }
-    final messages = chat.messages;
-    return Column(
-      children: [
-        if (chat.loadMessageError != null)
-          Container(
+    final isWide = wide ?? MediaQuery.sizeOf(context).width >= 760;
+    final error = chat.loadMessageError == null
+        ? const SizedBox.shrink()
+        : Container(
             width: double.infinity,
             color: NoticordColors.dangerSoft,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -157,68 +93,402 @@ class _TimelineState extends State<Timeline> {
                 color: NoticordColors.danger,
               ),
             ),
+          );
+    if (!isWide) {
+      return Column(
+        children: [
+          error,
+          Expanded(
+            child: _MessageListPane(
+              chat: chat,
+              onSelect: (message) => _openDetail(context, message),
+            ),
           ),
+        ],
+      );
+    }
+    return Column(
+      children: [
+        error,
         Expanded(
-          child: Stack(
+          flex: 1,
+          child: _MessageListPane(
+            chat: chat,
+            onSelect: (message) => unawaited(chat.selectMessage(message.id)),
+          ),
+        ),
+        const Divider(height: 1, color: NoticordColors.line),
+        Expanded(
+          flex: 1,
+          child: Column(
             children: [
-              Positioned.fill(
-                child: messages.isEmpty
-                    ? const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Text(
-                            'メッセージはまだありません',
-                            style: TextStyle(
-                              fontSize: 16,
-                              color: NoticordColors.muted,
-                            ),
-                          ),
-                        ),
-                      )
-                    : ListView.builder(
-                        controller: _scroll,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 12,
-                        ),
-                        itemCount: messages.length,
-                        itemBuilder: (context, index) {
-                          final message = messages[index];
-                          return MessageTile(
-                            key: ValueKey('message-${message.id}'),
-                            message: message,
-                            onInteract: widget.onInteract,
-                            onOpenUrl: widget.onOpenUrl,
-                          );
-                        },
-                      ),
-              ),
-              if (_showJump && messages.isNotEmpty)
-                Positioned(
-                  right: 12,
-                  bottom: 12,
-                  child: ElevatedButton.icon(
-                    onPressed: _jumpToLatest,
-                    icon: const Icon(Icons.arrow_downward, size: 18),
-                    label: const Text('最新メッセージへ'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: NoticordColors.accent,
-                      foregroundColor: Colors.white,
-                      elevation: 4,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(24),
-                      ),
-                    ),
-                  ),
+              _DetailHeader(chat: chat),
+              const Divider(height: 1, color: NoticordColors.line),
+              Expanded(
+                child: _MessageDetailBody(
+                  chat: chat,
+                  onInteract: onInteract,
+                  onOpenUrl: onOpenUrl,
                 ),
+              ),
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+class _MessageListPane extends StatelessWidget {
+  const _MessageListPane({required this.chat, required this.onSelect});
+
+  final ChatController chat;
+  final ValueChanged<Message> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final messages = chat.messages;
+    if (messages.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'メッセージはありません',
+            style: TextStyle(fontSize: 16, color: NoticordColors.muted),
+          ),
+        ),
+      );
+    }
+    final selectedId = chat.selectedMessage?.id;
+    return ListView.builder(
+      padding: EdgeInsets.zero,
+      itemCount: messages.length,
+      itemBuilder: (context, index) {
+        final message = messages[index];
+        return _MessageListTile(
+          key: ValueKey('mail-row-${message.id}'),
+          message: message,
+          selected: message.id == selectedId,
+          onTap: () => onSelect(message),
+        );
+      },
+    );
+  }
+}
+
+class _MessageListTile extends StatelessWidget {
+  const _MessageListTile({
+    super.key,
+    required this.message,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final Message message;
+  final bool selected;
+  final VoidCallback onTap;
+
+  Color get _background {
+    if (selected) return NoticordColors.accentSoft;
+    if (message.awaiting) return const Color(0x223D2427);
+    if (message.unread) return const Color(0x143BA55D);
+    return Colors.transparent;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = message.username.isEmpty ? 'noticord' : message.username;
+    final preview = mailboxPreviewText(message);
+    final emphasized = message.unread || message.awaiting;
+    final leftColor = message.awaiting
+        ? NoticordColors.danger
+        : (selected ? NoticordColors.accent : null);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: message.awaiting ? '未対応' : (message.unread ? '未読' : null),
+      child: Material(
+        color: _background,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border(
+                left: leftColor == null
+                    ? BorderSide.none
+                    : BorderSide(color: leftColor, width: 3),
+                bottom: const BorderSide(color: NoticordColors.line),
+              ),
+            ),
+            padding: const EdgeInsets.fromLTRB(13, 10, 16, 10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 64,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: message.awaiting
+                          ? Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: NoticordColors.danger,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: const Text(
+                                '未対応',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  height: 1.4,
+                                ),
+                              ),
+                            )
+                          : (message.unread
+                              ? Container(
+                                  width: 10,
+                                  height: 10,
+                                  decoration: const BoxDecoration(
+                                    color: NoticordColors.accent,
+                                    shape: BoxShape.circle,
+                                  ),
+                                )
+                              : const SizedBox.shrink()),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: emphasized
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: emphasized
+                                    ? Colors.white
+                                    : NoticordColors.fg,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            formatMessageTime(message.createdAt),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: NoticordColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        preview,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: emphasized
+                              ? NoticordColors.fg
+                              : NoticordColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MessageDetailBody extends StatelessWidget {
+  const _MessageDetailBody({
+    required this.chat,
+    required this.onInteract,
+    required this.onOpenUrl,
+  });
+
+  final ChatController chat;
+  final InteractCallback onInteract;
+  final OpenUrlCallback onOpenUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final message = chat.selectedMessage;
+    if (message == null) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'メッセージを選択してください',
+            style: TextStyle(fontSize: 16, color: NoticordColors.muted),
+          ),
+        ),
+      );
+    }
+    return SingleChildScrollView(
+      key: ValueKey('message-detail-${message.id}'),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: MessageTile(
+        message: message,
+        onInteract: onInteract,
+        onOpenUrl: onOpenUrl,
+      ),
+    );
+  }
+}
+
+class _MessageNavButton extends StatelessWidget {
+  const _MessageNavButton({
+    required this.label,
+    required this.tooltip,
+    required this.enabled,
+    required this.onPressed,
+  });
+
+  final String label;
+  final String tooltip;
+  final bool enabled;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: TextButton(
+        onPressed: enabled ? onPressed : null,
+        style: TextButton.styleFrom(
+          foregroundColor: NoticordColors.fg,
+          disabledForegroundColor: NoticordColors.muted,
+          minimumSize: const Size(48, 40),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        ),
+        child: Text(label),
+      ),
+    );
+  }
+}
+
+class _MessageNavigation extends StatelessWidget {
+  const _MessageNavigation({required this.chat});
+
+  final ChatController chat;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _MessageNavButton(
+          label: '前',
+          tooltip: '前のメッセージ',
+          enabled: chat.hasPreviousMessage,
+          onPressed: () => unawaited(chat.selectPreviousMessage()),
+        ),
+        const SizedBox(width: 4),
+        _MessageNavButton(
+          label: '次',
+          tooltip: '次のメッセージ',
+          enabled: chat.hasNextMessage,
+          onPressed: () => unawaited(chat.selectNextMessage()),
+        ),
+      ],
+    );
+  }
+}
+
+class _DetailHeader extends StatelessWidget {
+  const _DetailHeader({required this.chat});
+
+  final ChatController chat;
+
+  @override
+  Widget build(BuildContext context) {
+    final index = chat.selectedMessageIndex;
+    final position = index >= 0 ? '${index + 1} / ${chat.messages.length}' : '';
+    return Container(
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      color: NoticordColors.surfaceAlt,
+      child: Row(
+        children: [
+          if (position.isNotEmpty)
+            Text(
+              position,
+              style: const TextStyle(fontSize: 13, color: NoticordColors.muted),
+            ),
+          const Spacer(),
+          _MessageNavigation(chat: chat),
+        ],
+      ),
+    );
+  }
+}
+
+/// Narrow-screen detail page pushed from the message list.
+class MessageDetailPage extends StatelessWidget {
+  const MessageDetailPage({
+    super.key,
+    required this.chat,
+    required this.onInteract,
+    required this.onOpenUrl,
+  });
+
+  final ChatController chat;
+  final InteractCallback onInteract;
+  final OpenUrlCallback onOpenUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: chat,
+      builder: (context, _) {
+        return Scaffold(
+          backgroundColor: NoticordColors.bg,
+          appBar: AppBar(
+            backgroundColor: NoticordColors.surface,
+            foregroundColor: NoticordColors.fg,
+            elevation: 0,
+            title: Text(
+              chat.selected?.name ?? 'noticord',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: NoticordColors.fg,
+              ),
+            ),
+            actions: [
+              _MessageNavigation(chat: chat),
+              const SizedBox(width: 4),
+            ],
+          ),
+          body: _MessageDetailBody(
+            chat: chat,
+            onInteract: onInteract,
+            onOpenUrl: onOpenUrl,
+          ),
+        );
+      },
     );
   }
 }

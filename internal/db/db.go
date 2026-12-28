@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -75,6 +76,8 @@ CREATE TABLE IF NOT EXISTS messages (
   author_id  TEXT NOT NULL DEFAULT '',
   raw        TEXT NOT NULL DEFAULT '',
   edited_at  INTEGER NOT NULL DEFAULT 0,
+  read_at    INTEGER NOT NULL DEFAULT 0,
+  awaiting   INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(created_at DESC);
@@ -266,6 +269,7 @@ func hasColumn(d *sql.DB, table, col string) (bool, error) {
 // 既存トークン/履歴は失わず、既定チャンネル #general へ移行する。
 func migrate(d *sql.DB) error {
 	// 旧DB向けの欠落列追加(新規DBでは schema が既に持つので no-op)。
+	readAtAdded := false
 	for _, m := range []struct{ table, col, ddl string }{
 		{"tokens", "channel_id", "ALTER TABLE tokens ADD COLUMN channel_id TEXT"},
 		{"messages", "channel_id", "ALTER TABLE messages ADD COLUMN channel_id TEXT"},
@@ -274,6 +278,9 @@ func migrate(d *sql.DB) error {
 		{"messages", "components", "ALTER TABLE messages ADD COLUMN components TEXT NOT NULL DEFAULT '[]'"},
 		{"messages", "author_id", "ALTER TABLE messages ADD COLUMN author_id TEXT NOT NULL DEFAULT ''"},
 		{"messages", "edited_at", "ALTER TABLE messages ADD COLUMN edited_at INTEGER NOT NULL DEFAULT 0"},
+		// メッセージ単位の既読時刻(0=未読)と Bot 投稿の未対応フラグ。
+		{"messages", "read_at", "ALTER TABLE messages ADD COLUMN read_at INTEGER NOT NULL DEFAULT 0"},
+		{"messages", "awaiting", "ALTER TABLE messages ADD COLUMN awaiting INTEGER NOT NULL DEFAULT 0"},
 		// チャンネルのグルーピングと通知設定(既定はグループ無し・全ON)。
 		{"channels", "group_id", "ALTER TABLE channels ADD COLUMN group_id TEXT"},
 		{"channels", "notify", "ALTER TABLE channels ADD COLUMN notify INTEGER NOT NULL DEFAULT 1"},
@@ -295,6 +302,15 @@ func migrate(d *sql.DB) error {
 			if _, err := d.Exec(m.ddl); err != nil {
 				return err
 			}
+			if m.table == "messages" && m.col == "read_at" {
+				readAtAdded = true
+			}
+		}
+	}
+	// 旧DBの既存メッセージはアップグレード直後に未読扱いにならないよう既読にする。
+	if readAtAdded {
+		if _, err := d.Exec("UPDATE messages SET read_at=created_at WHERE read_at=0"); err != nil {
+			return err
 		}
 	}
 	if err := migrateAttachmentPublicIDs(d); err != nil {
@@ -518,6 +534,8 @@ type Channel struct {
 	CreatedAt     int64  `json:"created_at"`
 	WebhookCount  int    `json:"webhook_count"`
 	LastMessageAt int64  `json:"last_message_at"`
+	UnreadCount   int    `json:"unread_count"`
+	AwaitingCount int    `json:"awaiting_count"`
 }
 
 // EnsureDefaultChannel はチャンネルが1つも無ければ #general を作り、その ID を返す。
@@ -560,7 +578,7 @@ func scanChannel(s interface{ Scan(...any) error }, withStats bool) (Channel, er
 	var notify, sound, badge int
 	dst := []any{&c.ID, &c.Name, &c.Topic, &c.Position, &c.GroupID, &notify, &sound, &badge, &c.CreatedAt}
 	if withStats {
-		dst = append(dst, &c.WebhookCount, &c.LastMessageAt)
+		dst = append(dst, &c.WebhookCount, &c.LastMessageAt, &c.UnreadCount, &c.AwaitingCount)
 	}
 	if err := s.Scan(dst...); err != nil {
 		return c, err
@@ -571,12 +589,14 @@ func scanChannel(s interface{ Scan(...any) error }, withStats bool) (Channel, er
 
 const channelCols = "id,name,topic,position,COALESCE(group_id,''),notify,sound,badge,created_at"
 
-// ListChannels は各チャンネルの webhook 数と最終メッセージ時刻を集計して返す。
+// ListChannels は各チャンネルの webhook 数・最終メッセージ時刻・未読/未対応件数を集計して返す。
 func ListChannels(d *sql.DB) ([]Channel, error) {
 	rows, err := d.Query(`
 		SELECT c.id, c.name, c.topic, c.position, COALESCE(c.group_id,''), c.notify, c.sound, c.badge, c.created_at,
 		       (SELECT COUNT(*) FROM tokens t WHERE t.channel_id = c.id),
-		       COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.channel_id = c.id), 0)
+		       COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.channel_id = c.id), 0),
+		       (SELECT COUNT(*) FROM messages m WHERE m.channel_id = c.id AND COALESCE(m.token_id,'') <> '' AND m.read_at = 0),
+		       (SELECT COUNT(*) FROM messages m WHERE m.channel_id = c.id AND m.awaiting = 1)
 		FROM channels c
 		ORDER BY c.position, c.created_at`)
 	if err != nil {
@@ -886,6 +906,9 @@ type Message struct {
 	AuthorID    string       `json:"-"`
 	Raw         string       `json:"raw"`
 	EditedAt    int64        `json:"edited_at,omitempty"`
+	ReadAt      int64        `json:"read_at"`
+	Awaiting    bool         `json:"awaiting"`
+	Unread      bool         `json:"unread"`
 	CreatedAt   int64        `json:"created_at"`
 	Attachments []Attachment `json:"attachments,omitempty"`
 }
@@ -905,6 +928,34 @@ type Attachment struct {
 	URL         string `json:"url,omitempty"`
 }
 
+// HasInteractiveComponents は components JSON に中身のある action row が
+// 1 つ以上含まれるかを返す。"[]" や空 row のみは false。
+func HasInteractiveComponents(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "[]" || trimmed == "null" {
+		return false
+	}
+	var rows []struct {
+		Components []json.RawMessage `json:"components"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &rows); err != nil {
+		return false
+	}
+	for _, row := range rows {
+		for _, c := range row.Components {
+			part := strings.TrimSpace(string(c))
+			if part == "" || part == "null" {
+				continue
+			}
+			var obj map[string]json.RawMessage
+			if json.Unmarshal(c, &obj) == nil && len(obj) > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func normalizeMessage(m *Message) {
 	if m.CreatedAt == 0 {
 		m.CreatedAt = time.Now().Unix()
@@ -918,17 +969,30 @@ func normalizeMessage(m *Message) {
 	if m.Components == "" {
 		m.Components = "[]"
 	}
+	// Bot 投稿で interactive な components を持つものは未対応として作る。
+	if m.AuthorID != "" && m.TokenID == "" {
+		m.Awaiting = HasInteractiveComponents(m.Components)
+	} else {
+		m.Awaiting = false
+	}
 }
 
 func AddMessage(d *sql.DB, m Message) (int64, error) {
 	normalizeMessage(&m)
 	res, err := d.Exec(
-		"INSERT INTO messages(snowflake,token_id,channel_id,username,avatar,content,embeds,components,author_id,raw,edited_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-		m.Snowflake, m.TokenID, m.ChannelID, m.Username, m.Avatar, m.Content, m.Embeds, m.Components, m.AuthorID, m.Raw, m.EditedAt, m.CreatedAt)
+		"INSERT INTO messages(snowflake,token_id,channel_id,username,avatar,content,embeds,components,author_id,raw,edited_at,read_at,awaiting,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		m.Snowflake, m.TokenID, m.ChannelID, m.Username, m.Avatar, m.Content, m.Embeds, m.Components, m.AuthorID, m.Raw, m.EditedAt, m.ReadAt, boolInt(m.Awaiting), m.CreatedAt)
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+func boolInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
 }
 
 // AddMessageWithAttachments はメッセージと添付を単一トランザクションで保存する。
@@ -944,8 +1008,8 @@ func AddMessageWithAttachments(d *sql.DB, m Message, attachments []Attachment) (
 		return 0, nil, err
 	}
 	res, err := tx.Exec(
-		"INSERT INTO messages(snowflake,token_id,channel_id,username,avatar,content,embeds,components,author_id,raw,edited_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-		m.Snowflake, m.TokenID, m.ChannelID, m.Username, m.Avatar, m.Content, m.Embeds, m.Components, m.AuthorID, m.Raw, m.EditedAt, m.CreatedAt)
+		"INSERT INTO messages(snowflake,token_id,channel_id,username,avatar,content,embeds,components,author_id,raw,edited_at,read_at,awaiting,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+		m.Snowflake, m.TokenID, m.ChannelID, m.Username, m.Avatar, m.Content, m.Embeds, m.Components, m.AuthorID, m.Raw, m.EditedAt, m.ReadAt, boolInt(m.Awaiting), m.CreatedAt)
 	if err != nil {
 		return rollback(err)
 	}
@@ -987,14 +1051,24 @@ func insertAttachments(tx *sql.Tx, messageID int64, attachments []Attachment) ([
 	return out, nil
 }
 
-const messageCols = "id,COALESCE(snowflake,''),COALESCE(token_id,''),COALESCE(channel_id,''),username,avatar,content,embeds,COALESCE(components,'[]'),COALESCE(author_id,''),raw,edited_at,created_at"
+const messageCols = "id,COALESCE(snowflake,''),COALESCE(token_id,''),COALESCE(channel_id,''),username,avatar,content,embeds,COALESCE(components,'[]'),COALESCE(author_id,''),raw,edited_at,COALESCE(read_at,0),COALESCE(awaiting,0),created_at"
+
+func scanMessage(row interface{ Scan(...any) error }, m *Message) error {
+	var awaiting int
+	if err := row.Scan(&m.ID, &m.Snowflake, &m.TokenID, &m.ChannelID, &m.Username, &m.Avatar, &m.Content, &m.Embeds, &m.Components, &m.AuthorID, &m.Raw, &m.EditedAt, &m.ReadAt, &awaiting, &m.CreatedAt); err != nil {
+		return err
+	}
+	m.Awaiting = awaiting != 0
+	m.Unread = m.TokenID != "" && m.ReadAt == 0
+	return nil
+}
 
 func scanMessages(rows *sql.Rows) ([]Message, error) {
 	defer rows.Close()
 	var out []Message
 	for rows.Next() {
 		var m Message
-		if err := rows.Scan(&m.ID, &m.Snowflake, &m.TokenID, &m.ChannelID, &m.Username, &m.Avatar, &m.Content, &m.Embeds, &m.Components, &m.AuthorID, &m.Raw, &m.EditedAt, &m.CreatedAt); err != nil {
+		if err := scanMessage(rows, &m); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -1032,8 +1106,7 @@ func ListMessagesByChannel(d *sql.DB, channelID string, limit int) ([]Message, e
 // Discord 互換のメッセージ編集/削除で、対象が当該 Webhook 発かを検証するために使う。
 func GetMessage(d *sql.DB, id int64) (*Message, error) {
 	var m Message
-	err := d.QueryRow("SELECT "+messageCols+" FROM messages WHERE id=?", id).
-		Scan(&m.ID, &m.Snowflake, &m.TokenID, &m.ChannelID, &m.Username, &m.Avatar, &m.Content, &m.Embeds, &m.Components, &m.AuthorID, &m.Raw, &m.EditedAt, &m.CreatedAt)
+	err := scanMessage(d.QueryRow("SELECT "+messageCols+" FROM messages WHERE id=?", id), &m)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -1051,8 +1124,7 @@ func GetMessage(d *sql.DB, id int64) (*Message, error) {
 // GetMessageBySnowflake は Discord 互換 API の snowflake ID で1件取得する。
 func GetMessageBySnowflake(d *sql.DB, id string) (*Message, error) {
 	var m Message
-	err := d.QueryRow("SELECT "+messageCols+" FROM messages WHERE snowflake=?", id).
-		Scan(&m.ID, &m.Snowflake, &m.TokenID, &m.ChannelID, &m.Username, &m.Avatar, &m.Content, &m.Embeds, &m.Components, &m.AuthorID, &m.Raw, &m.EditedAt, &m.CreatedAt)
+	err := scanMessage(d.QueryRow("SELECT "+messageCols+" FROM messages WHERE snowflake=?", id), &m)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -1076,7 +1148,7 @@ func UpdateMessageBody(d *sql.DB, id int64, content, embeds, components, raw str
 		components = "[]"
 	}
 	_, err := d.Exec(
-		"UPDATE messages SET content=?, embeds=?, components=?, raw=?, edited_at=? WHERE id=?",
+		"UPDATE messages SET content=?, embeds=?, components=?, raw=?, edited_at=?, awaiting=0 WHERE id=?",
 		content, embeds, components, raw, editedAt, id)
 	return err
 }
@@ -1085,7 +1157,7 @@ func UpdateMessageBody(d *sql.DB, id int64, content, embeds, components, raw str
 // created_at は据え置く(編集で並び順を変えない)。
 func UpdateMessage(d *sql.DB, m Message) error {
 	_, err := d.Exec(
-		"UPDATE messages SET username=?, avatar=?, content=?, embeds=?, raw=? WHERE id=?",
+		"UPDATE messages SET username=?, avatar=?, content=?, embeds=?, raw=?, awaiting=0 WHERE id=?",
 		m.Username, m.Avatar, m.Content, m.Embeds, m.Raw, m.ID)
 	return err
 }
@@ -1179,6 +1251,20 @@ func GetAttachment(d *sql.DB, id int64) (*Attachment, error) {
 		return nil, err
 	}
 	return &a, nil
+}
+
+// MarkMessageRead は未読のメッセージを既読にする。既に既読なら時刻は変えない。
+func MarkMessageRead(d *sql.DB, id, at int64) error {
+	_, err := d.Exec("UPDATE messages SET read_at=? WHERE id=? AND read_at=0", at, id)
+	return err
+}
+
+// MarkChannelMessagesRead はチャンネル内の未読 Webhook メッセージを全て既読にする。
+func MarkChannelMessagesRead(d *sql.DB, channelID string, at int64) error {
+	_, err := d.Exec(
+		"UPDATE messages SET read_at=? WHERE channel_id=? AND COALESCE(token_id,'')<>'' AND read_at=0",
+		at, channelID)
+	return err
 }
 
 func DeleteMessage(d *sql.DB, id int64) error {
