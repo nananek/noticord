@@ -358,45 +358,14 @@ func migrate(d *sql.DB) error {
 // 列の有無ではなくこのマーカーで管理し、途中終了後の再起動でも一度だけ実行する。
 const messagesReadAtMigrationKey = "messages_read_at_migrated"
 
-func columnIndex(d interface {
-	Query(string, ...any) (*sql.Rows, error)
-}, table, col string) (int, error) {
-	rows, err := d.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
-	if err != nil {
-		return -1, err
-	}
-	defer rows.Close()
-	i := 0
-	for rows.Next() {
-		var (
-			cid       int
-			name      string
-			ctype     string
-			notnull   int
-			dfltValue any
-			pk        int
-		)
-		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dfltValue, &pk); err != nil {
-			return -1, err
-		}
-		if name == col {
-			return i, nil
-		}
-		i++
-	}
-	if err := rows.Err(); err != nil {
-		return -1, err
-	}
-	return -1, nil
-}
-
 // migrateMessageReadAt は未読管理導入前の既存メッセージを既読(read_at=created_at)へ
 // 移行する。config の永続マーカーで完了を管理し、backfill とマーカー書き込みを
 // 同じトランザクションで行うため、途中終了しても次回の Open で安全に再実行できる。
 //
-// read_at 列が既に存在する「部分移行」DBでは、旧行も新着の未読通知も read_at=0 に
-// 見えるため、列の追加状況・channel_reads の既読時刻・旧 backfill の痕跡から
-// 旧行を特定する。特定できない行は新着未読を誤って既読にしない側に倒す。
+// read_at と awaiting の両列が既に存在する DB では、旧行と新着未読がどちらも
+// read_at=0 に見えて区別できない。新着未読を壊さないようデータは変更せず、
+// マーカーだけを書く。この場合でも token_id が空の Bot 投稿など未読でない行は
+// 一括削除の対象になる。
 func migrateMessageReadAt(d *sql.DB, readAtAdded, awaitingAdded bool) error {
 	done, err := GetConfig(d, messagesReadAtMigrationKey)
 	if err != nil {
@@ -414,103 +383,12 @@ func migrateMessageReadAt(d *sql.DB, readAtAdded, awaitingAdded bool) error {
 		return err
 	}
 
-	backfillAll := func() error {
-		_, err := tx.Exec("UPDATE messages SET read_at=created_at WHERE read_at=0")
-		return err
-	}
-
-	switch {
-	case readAtAdded || awaitingAdded:
-		// read_at を今回追加した、または awaiting が無かった(旧 #78 の ALTER 途中で
-		// 止まった状態)。後者では awaiting 列を要求する新コードの INSERT が走って
-		// いないため、既存行はすべて未読管理導入前の行とみなせる。
-		if err := backfillAll(); err != nil {
+	// read_at を今回追加したか、awaiting だけが欠けていた旧 #78 の ALTER 途中状態。
+	// 後者では awaiting 列を要求する新コードの INSERT が走っていないため、
+	// 既存行はすべて未読管理導入前の行とみなせる。
+	if readAtAdded || awaitingAdded {
+		if _, err := tx.Exec("UPDATE messages SET read_at=created_at WHERE read_at=0"); err != nil {
 			return rollback(err)
-		}
-	default:
-		// 両列が既に存在する。旧 #78 の backfill が成功した DB には
-		// read_at=created_at (>0) の旧行が残っているので、再 backfill しない。
-		var priorBackfill int
-		if err := tx.QueryRow(
-			"SELECT COUNT(*) FROM messages WHERE read_at > 0 AND read_at = created_at",
-		).Scan(&priorBackfill); err != nil {
-			return rollback(err)
-		}
-		if priorBackfill > 0 {
-			break
-		}
-
-		// 未読管理導入後の schema で作られた DB は edited_at, read_at, awaiting,
-		// created_at がこの順で連結している。ALTER で列を足した旧 DB とは並びが
-		// 異なるため、read_at=0 の行はすべて新しい未読として扱う。
-		editedPos, err := columnIndex(tx, "messages", "edited_at")
-		if err != nil {
-			return rollback(err)
-		}
-		readPos, err := columnIndex(tx, "messages", "read_at")
-		if err != nil {
-			return rollback(err)
-		}
-		awaitingPos, err := columnIndex(tx, "messages", "awaiting")
-		if err != nil {
-			return rollback(err)
-		}
-		createdPos, err := columnIndex(tx, "messages", "created_at")
-		if err != nil {
-			return rollback(err)
-		}
-		if editedPos >= 0 && editedPos+1 == readPos && readPos+1 == awaitingPos && awaitingPos+1 == createdPos {
-			// 実際にアプリが作った新スキーマ DB には bot 識別子が初期化されている。
-			// 素のテスト用 DB など初期化前なら部分移行として下の回復処理へ進む。
-			var botKeys int
-			if err := tx.QueryRow(
-				"SELECT COUNT(*) FROM config WHERE key IN ('bot_application_id','bot_user_id')",
-			).Scan(&botKeys); err != nil {
-				return rollback(err)
-			}
-			if botKeys > 0 {
-				break
-			}
-		}
-
-		// 既読時刻の記録が無いチャンネルは境界が引けない。DB 全体に新しいメール
-		// ボックス機能の痕跡(read_at>0 / awaiting=1)が一切無ければ、未読管理導入前
-		// から一度も新機能が動いていない部分移行 DB と判断して残りを既読にする。
-		// 痕跡がある場合は新着未読を守るため、境界の無い行は read_at=0 のまま残す。
-		var evidence int
-		if err := tx.QueryRow(
-			"SELECT COUNT(*) FROM messages WHERE read_at > 0 OR awaiting = 1",
-		).Scan(&evidence); err != nil {
-			return rollback(err)
-		}
-
-		// ALTER で列が末尾に追加された旧スキーマの部分移行状態。
-		// channel_reads.updated_at 以前のメッセージは最後にチャンネルを開いた時点で
-		// 既に見えていた旧行なので既読にする。それより新しい行は新着未読の可能性が
-		// あるため触らない。
-		if _, err := tx.Exec(`
-			UPDATE messages SET read_at=created_at
-			WHERE read_at=0
-			  AND EXISTS (
-			    SELECT 1 FROM channel_reads cr
-			    WHERE cr.channel_id = messages.channel_id
-			      AND cr.updated_at > 0
-			      AND messages.created_at <= cr.updated_at
-			  )`); err != nil {
-			return rollback(err)
-		}
-
-		if evidence == 0 {
-			if _, err := tx.Exec(`
-				UPDATE messages SET read_at=created_at
-				WHERE read_at=0
-				  AND NOT EXISTS (
-				    SELECT 1 FROM channel_reads cr
-				    WHERE cr.channel_id = messages.channel_id
-				      AND cr.updated_at > 0
-				  )`); err != nil {
-				return rollback(err)
-			}
 		}
 	}
 
