@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_controller.dart';
@@ -123,13 +125,13 @@ class ChannelSidebar extends StatelessWidget {
       );
     }
     for (final channel in chat.ungroupedChannels) {
-      children.add(_channelTile(channel));
+      children.add(_channelTile(context, channel));
     }
     for (final group in chat.sortedGroups) {
       children.add(_groupHeader(group));
       if (!group.collapsed) {
         for (final channel in chat.channelsInGroup(group.id)) {
-          children.add(_channelTile(channel, inGroup: true));
+          children.add(_channelTile(context, channel, inGroup: true));
         }
       }
     }
@@ -177,7 +179,63 @@ class ChannelSidebar extends StatelessWidget {
     );
   }
 
-  Widget _channelTile(Channel channel, {bool inGroup = false}) {
+  Future<void> _showChannelMenu(
+    BuildContext context,
+    Channel channel,
+  ) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: const Text('既読を一括削除'),
+              onTap: () => Navigator.pop(sheetContext, 'archive'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (action != 'archive' || !context.mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('既読を一括削除'),
+        content: Text(
+          '#${channel.name} の既読メッセージを完全に削除しますか？\n'
+          '既読で未対応でないメッセージが対象です。この操作は取り消せません。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('キャンセル'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('削除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    try {
+      final deleted = await chat.archiveRead(channel.id);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('既読メッセージを $deleted 件削除しました')),
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('既読メッセージを削除できませんでした')),
+        );
+      }
+    }
+  }
+
+  Widget _channelTile(BuildContext context, Channel channel, {bool inGroup = false}) {
     final active = chat.selected?.id == channel.id;
     final unread = chat.unreadFor(channel);
     final awaiting = chat.awaitingFor(channel);
@@ -188,11 +246,13 @@ class ChannelSidebar extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
+          key: ValueKey('channel-tile-${channel.id}'),
           borderRadius: BorderRadius.circular(8),
           onTap: () {
             chat.selectChannel(channel);
             onChannelSelected?.call();
           },
+          onLongPress: () => unawaited(_showChannelMenu(context, channel)),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
             decoration: BoxDecoration(

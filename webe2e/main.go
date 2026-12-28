@@ -270,6 +270,196 @@ func main() {
 		if (window.__origFetch) window.fetch = window.__origFetch;
 	})()`, nil))
 
+	// メッセージ/チャンネルのメニュー操作と分割バー。fetch を差し替えて
+	// リクエスト内容と画面状態の即時反映を確認する。
+	var mailSetup map[string]any
+	err = chromedp.Run(ctx,
+		chromedp.Evaluate(`(() => {
+			window.__mailActions = [];
+			window.__realFetch = window.fetch;
+			window.confirm = () => true;
+			window.fetch = async (url, opts) => {
+				const u = String(url);
+				const method = (opts && opts.method) || 'GET';
+				const json = (body) => new Response(JSON.stringify(body), {
+					status: 200,
+					headers: { 'Content-Type': 'application/json' },
+				});
+				if (method === 'POST' && /\/api\/channels\/[^/]+\/archive$/.test(u)) {
+					window.__mailActions.push({ url: u, method });
+					return json({ deleted: 1 });
+				}
+				if (u.indexOf('/api/messages/') === 0) {
+					window.__mailActions.push({ url: u, method });
+					return json({ ok: true });
+				}
+				return window.__realFetch(url, opts);
+			};
+			state.current = state.channels[0] && state.channels[0].id;
+			state.selectedId = null;
+			state.detailOpen = false;
+			state.messages = [
+				{ id: 9001, channel_id: state.current, token_id: 'wh', username: 'u', content: 'one',
+					embeds: '[]', components: '[]', created_at: 300, read_at: 10, unread: false, awaiting: false },
+				{ id: 9002, channel_id: state.current, token_id: 'wh', username: 'u', content: 'two',
+					embeds: '[]', components: '[]', created_at: 200, read_at: 0, unread: true, awaiting: false },
+			];
+			if (state.channels[0]) state.channels[0].unread_count = 1;
+			sortMessages();
+			renderMessageList();
+			renderChannelList();
+			const row = document.querySelector('.mail-row[data-id="9001"]');
+			const r = row.getBoundingClientRect();
+			row.dispatchEvent(new MouseEvent('contextmenu', {
+				bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 10,
+			}));
+			const menu = document.getElementById('messageContextMenu');
+			return {
+				visible: !menu.classList.contains('hidden'),
+				items: Array.from(menu.querySelectorAll('.ctx-item')).map((b) => b.dataset.action),
+			};
+		})()`, &mailSetup),
+	)
+	check(
+		"メッセージ右クリックメニューが開く",
+		err == nil && mailSetup["visible"] == true && fmt.Sprint(mailSetup["items"]) == "[read unread delete]",
+		fmt.Sprintf("err=%v setup=%v", err, mailSetup),
+	)
+
+	var mailAfterUnread map[string]any
+	err = chromedp.Run(ctx,
+		chromedp.Evaluate(`document.querySelector('#messageContextMenu [data-action="unread"]').click()`, nil),
+		chromedp.Sleep(150*time.Millisecond),
+		chromedp.Evaluate(`(() => {
+			const m = state.messages.find((x) => String(x.id) === '9001');
+			const ch = state.channels[0];
+			return {
+				firstId: state.messages[0] && String(state.messages[0].id),
+				unread: !!(m && m.unread),
+				count: ch && ch.unread_count,
+				actions: window.__mailActions.slice(),
+			};
+		})()`, &mailAfterUnread),
+	)
+	mailUnreadOK := err == nil && mailAfterUnread["unread"] == true && mailAfterUnread["count"] == float64(2)
+	if acts, ok := mailAfterUnread["actions"].([]any); ok && len(acts) > 0 {
+		a, _ := acts[0].(map[string]any)
+		mailUnreadOK = mailUnreadOK && a["url"] == "/api/messages/9001/unread" && a["method"] == "POST"
+	} else {
+		mailUnreadOK = false
+	}
+	check("メッセージを未読にすると一覧とバッジが即時更新される", mailUnreadOK, fmt.Sprint(mailAfterUnread))
+
+	var keyboardMenu map[string]any
+	err = chromedp.Run(ctx,
+		chromedp.Evaluate(`(() => {
+			const row = document.querySelector('.mail-row[data-id="9002"]');
+			row.focus();
+			row.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
+			const menu = document.getElementById('messageContextMenu');
+			const opened = !menu.classList.contains('hidden');
+			document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+			return { opened, closed: menu.classList.contains('hidden') };
+		})()`, &keyboardMenu),
+	)
+	check(
+		"メッセージメニューをキーボードで開き Esc で閉じられる",
+		err == nil && keyboardMenu["opened"] == true && keyboardMenu["closed"] == true,
+		fmt.Sprintf("err=%v state=%v", err, keyboardMenu),
+	)
+
+	var mailAfterDelete map[string]any
+	err = chromedp.Run(ctx,
+		chromedp.Evaluate(`(() => {
+			const row = document.querySelector('.mail-row[data-id="9002"]');
+			const r = row.getBoundingClientRect();
+			row.dispatchEvent(new MouseEvent('contextmenu', {
+				bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 10,
+			}));
+			document.querySelector('#messageContextMenu [data-action="delete"]').click();
+			return true;
+		})()`, nil),
+		chromedp.Sleep(200*time.Millisecond),
+		chromedp.Evaluate(`(() => ({
+			ids: state.messages.map((m) => String(m.id)),
+			actions: window.__mailActions.slice(),
+		}))()`, &mailAfterDelete),
+	)
+	mailDeleteOK := err == nil && fmt.Sprint(mailAfterDelete["ids"]) == "[9001]"
+	if acts, ok := mailAfterDelete["actions"].([]any); ok && len(acts) > 0 {
+		a, _ := acts[len(acts)-1].(map[string]any)
+		mailDeleteOK = mailDeleteOK && a["url"] == "/api/messages/9002" && a["method"] == "DELETE"
+	} else {
+		mailDeleteOK = false
+	}
+	check("メッセージ削除で確認後に DELETE され一覧から消える", mailDeleteOK, fmt.Sprint(mailAfterDelete))
+
+	var archiveState map[string]any
+	err = chromedp.Run(ctx,
+		chromedp.Evaluate(`(() => {
+			const el = document.querySelector('.channel-item[data-id="' + state.current + '"]');
+			window.__archiveExpected = '/api/channels/' + state.current + '/archive';
+			openChannelMenu(el, 20, 20);
+			const menu = document.getElementById('channelContextMenu');
+			const item = menu.querySelector('[data-action="archive-read"]');
+			const exists = !!item && !menu.classList.contains('hidden');
+			window.__archiveExists = exists;
+			if (item) item.click();
+			return { exists };
+		})()`, &archiveState),
+		chromedp.Sleep(300*time.Millisecond),
+		chromedp.Evaluate(`(() => ({
+			exists: !!window.__archiveExists,
+			expected: window.__archiveExpected || '',
+			actions: window.__mailActions.slice(),
+			toast: document.getElementById('toast').textContent,
+		}))()`, &archiveState),
+	)
+	archiveOK := err == nil && archiveState["exists"] == true
+	if acts, ok := archiveState["actions"].([]any); ok {
+		found := false
+		for _, raw := range acts {
+			a, _ := raw.(map[string]any)
+			if a["method"] == "POST" && fmt.Sprint(a["url"]) == fmt.Sprint(archiveState["expected"]) {
+				found = true
+			}
+		}
+		archiveOK = archiveOK && found
+	} else {
+		archiveOK = false
+	}
+	check("チャンネルメニューから既読を一括削除できる", archiveOK, fmt.Sprint(archiveState))
+
+	var splitterState map[string]any
+	err = chromedp.Run(ctx,
+		chromedp.Evaluate(`(() => {
+			try { localStorage.removeItem('mailboxSplitPercent'); } catch (_) {}
+			applyMailboxSplit(50, true);
+			const sep = document.getElementById('mailboxSplitter');
+			const visible = getComputedStyle(sep).display !== 'none';
+			sep.focus();
+			sep.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+			const afterKey = Number(sep.getAttribute('aria-valuenow'));
+			sep.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+			const afterReset = Number(sep.getAttribute('aria-valuenow'));
+			return {
+				visible, afterKey, afterReset,
+				stored: (() => { try { return localStorage.getItem('mailboxSplitPercent'); } catch (_) { return null; } })(),
+				role: sep.getAttribute('role'),
+			};
+		})()`, &splitterState),
+	)
+	check(
+		"分割バーが表示されキーボード調整とダブルクリックで既定に戻る",
+		err == nil && splitterState["visible"] == true && splitterState["afterKey"] == float64(55) &&
+			splitterState["afterReset"] == float64(50) && splitterState["stored"] == "50" &&
+			splitterState["role"] == "separator",
+		fmt.Sprintf("err=%v state=%v", err, splitterState),
+	)
+	_ = chromedp.Run(ctx, chromedp.Evaluate(`(() => {
+		if (window.__realFetch) window.fetch = window.__realFetch;
+	})()`, nil))
+
 	mu.Lock()
 	exc := append([]string(nil), exceptions...)
 	mu.Unlock()

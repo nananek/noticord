@@ -36,6 +36,10 @@ const I18N = {
     'ctx.settings': 'Channel settings',
     'ctx.copy_id': 'Copy channel ID',
     'ctx.copy_name': 'Copy channel name',
+    'ctx.archive_read': 'Delete read messages',
+    'confirm.archive_read': 'Permanently delete read messages in #{name}?\nOnly read messages that are not awaiting are deleted. This cannot be undone.',
+    'toast.archive_failed': 'Could not delete read messages',
+    'toast.archived': 'Deleted {count} read messages',
     'timeline.select_channel': 'Select a channel',
     'timeline.no_channels': 'Create a channel with the "+" button',
     'addch.title': 'Add channel',
@@ -135,6 +139,12 @@ const I18N = {
     'grip.title': 'Drag to reorder',
     'msg.none': "No notifications yet.<br>Send to this channel's Webhook URL and they will show up here.",
     'msg.delete': 'Delete',
+    'msg.mark_read': 'Mark as read',
+    'msg.mark_unread': 'Mark as unread',
+    'msg.menu_label': 'Message menu',
+    'confirm.delete_message': 'Delete this message?\nThis cannot be undone.',
+    'toast.message_deleted': 'Message deleted',
+    'split.label': 'Resize message list and detail',
     'webhook.none': 'No webhooks yet.',
     'webhook.last_used': 'Last used {time}',
     'webhook.unused': 'Unused',
@@ -273,6 +283,10 @@ const I18N = {
     'ctx.settings': 'チャンネル設定',
     'ctx.copy_id': 'チャンネル ID をコピー',
     'ctx.copy_name': 'チャンネル名をコピー',
+    'ctx.archive_read': '既読を一括削除',
+    'confirm.archive_read': '#{name} の既読メッセージを完全に削除しますか？\n既読で未対応でないメッセージが対象です。この操作は取り消せません。',
+    'toast.archive_failed': '既読メッセージを削除できませんでした',
+    'toast.archived': '既読メッセージを {count} 件削除しました',
     'timeline.select_channel': 'チャンネルを選択してください',
     'timeline.no_channels': '「＋」からチャンネルを作成してください',
     'addch.title': 'チャンネルを追加',
@@ -372,6 +386,12 @@ const I18N = {
     'grip.title': 'ドラッグで並び替え',
     'msg.none': 'まだ通知はありません。<br>このチャンネルのWebhook URLに送ると、ここに表示されます。',
     'msg.delete': '削除',
+    'msg.mark_read': '既読にする',
+    'msg.mark_unread': '未読にする',
+    'msg.menu_label': 'メッセージメニュー',
+    'confirm.delete_message': 'このメッセージを削除しますか？\nこの操作は元に戻せません。',
+    'toast.message_deleted': 'メッセージを削除しました',
+    'split.label': '一覧と本文の高さを調整',
     'webhook.none': 'まだWebhookがありません。',
     'webhook.last_used': '最終利用 {time}',
     'webhook.unused': '未使用',
@@ -1892,7 +1912,7 @@ function channelItem(c) {
   });
   div.addEventListener('pointerdown', (e) => {
     lpSuppressEl = null; // 新しい操作を始めたら前回の長押し抑制は解除する
-    startLongPress(div, e);
+    startLongPress(div, e, openChannelMenu);
   });
   div.addEventListener('contextmenu', (e) => {
     // ブラウザ標準のメニューは出さず、カスタムメニューを開く。
@@ -1938,14 +1958,16 @@ let lastTouchPointerAt = 0;
 let lastLongPressAt = 0;
 let lastLongPressEl = null;
 let ctxMenuTrigger = null;
+let lpOpenMenu = null;
 
 function cancelLongPress() {
   if (lpTimer !== null) { clearTimeout(lpTimer); lpTimer = null; }
   lpEl = null;
   lpPointerId = null;
+  lpOpenMenu = null;
 }
 
-function startLongPress(el, e) {
+function startLongPress(el, e, openMenu) {
   if (e.pointerType === 'mouse') return; // マウスは contextmenu イベントで開く
   if (e.isPrimary === false) return;
   if (e.target && e.target.closest && e.target.closest('.grip')) return; // 並び替えハンドルは対象外
@@ -1955,10 +1977,12 @@ function startLongPress(el, e) {
   lpPointerId = e.pointerId;
   lpX = e.clientX;
   lpY = e.clientY;
+  lpOpenMenu = openMenu;
   lpTimer = setTimeout(() => {
     lpTimer = null;
     const target = lpEl;
-    if (!target) return;
+    const open = lpOpenMenu;
+    if (!target || !open) return;
     lastLongPressAt = Date.now();
     lastLongPressEl = target;
     lpSuppressEl = target;
@@ -1966,7 +1990,7 @@ function startLongPress(el, e) {
     lpSuppressTimer = setTimeout(() => {
       if (lpSuppressEl === target) lpSuppressEl = null;
     }, 800);
-    openChannelMenu(target, lpX, lpY);
+    open(target, lpX, lpY);
   }, LONG_PRESS_MS);
 }
 
@@ -1984,6 +2008,7 @@ function endLongPress(e) {
 function openChannelMenu(el, x, y) {
   const id = el && el.dataset ? el.dataset.id : '';
   if (!id) return;
+  closeMessageMenu(false);
   const menu = $('channelContextMenu');
   if (!menu) return;
   const ch = state.channels.find((c) => c.id === id);
@@ -1993,7 +2018,13 @@ function openChannelMenu(el, x, y) {
   $('ctxChannelId').textContent = id;
   ctxMenuTrigger = el;
   menu.classList.remove('hidden');
-  // 画面端ではみ出さないよう、実測サイズで位置を補正する。
+  positionContextMenu(menu, x, y);
+  const first = menu.querySelector('.ctx-item');
+  if (first) first.focus({ preventScroll: true });
+}
+
+// positionContextMenu は画面端ではみ出さないよう、実測サイズで位置を補正する。
+function positionContextMenu(menu, x, y) {
   menu.style.left = '0px';
   menu.style.top = '0px';
   const rect = menu.getBoundingClientRect();
@@ -2008,8 +2039,6 @@ function openChannelMenu(el, x, y) {
   if (top < pad) top = pad;
   menu.style.left = Math.round(left) + 'px';
   menu.style.top = Math.round(top) + 'px';
-  const first = menu.querySelector('.ctx-item');
-  if (first) first.focus({ preventScroll: true });
 }
 
 function closeChannelMenu(restoreFocus) {
@@ -2042,6 +2071,9 @@ function wireChannelContextMenu() {
       } else if (action === 'copy-name') {
         closeChannelMenu(true);
         if (name) copyText(name);
+      } else if (action === 'archive-read') {
+        closeChannelMenu(false);
+        if (id) archiveReadMessages(id, name);
       }
     });
   });
@@ -2078,6 +2110,84 @@ function wireChannelContextMenu() {
   }, true);
   window.addEventListener('scroll', () => closeChannelMenu(false), true);
   window.addEventListener('resize', () => closeChannelMenu(false));
+}
+
+// ---- メッセージ右クリック / 長押しメニュー ----
+let msgMenuTrigger = null;
+
+function openMessageMenu(el, x, y) {
+  const id = el && el.dataset ? el.dataset.id : '';
+  if (!id || !findMessage(id)) return;
+  closeChannelMenu(false);
+  const menu = $('messageContextMenu');
+  if (!menu) return;
+  menu.dataset.messageId = String(id);
+  msgMenuTrigger = el;
+  menu.classList.remove('hidden');
+  positionContextMenu(menu, x, y);
+  const first = menu.querySelector('.ctx-item');
+  if (first) first.focus({ preventScroll: true });
+}
+
+function closeMessageMenu(restoreFocus) {
+  const menu = $('messageContextMenu');
+  if (!menu || menu.classList.contains('hidden')) return;
+  menu.classList.add('hidden');
+  menu.dataset.messageId = '';
+  const trigger = msgMenuTrigger;
+  msgMenuTrigger = null;
+  if (restoreFocus && trigger && document.contains(trigger)) {
+    try { trigger.focus({ preventScroll: true }); } catch (_) {}
+  }
+}
+
+function wireMessageContextMenu() {
+  const menu = $('messageContextMenu');
+  if (!menu) return;
+  menu.querySelectorAll('.ctx-item').forEach((item) => {
+    item.addEventListener('click', () => {
+      const id = menu.dataset.messageId || '';
+      const action = item.dataset.action;
+      closeMessageMenu(false);
+      if (!id) return;
+      if (action === 'read') markMessageRead(id);
+      else if (action === 'unread') markMessageUnread(id);
+      else if (action === 'delete') deleteMessageWithConfirm(id);
+    });
+  });
+  menu.addEventListener('keydown', (e) => {
+    const items = Array.from(menu.querySelectorAll('.ctx-item'));
+    if (!items.length) return;
+    const idx = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      items[(idx + 1) % items.length].focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[idx <= 0 ? items.length - 1 : idx - 1].focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      items[0].focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      items[items.length - 1].focus();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeMessageMenu(true);
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      closeMessageMenu(true);
+    }
+  });
+  // メニュー外クリック / スクロール / リサイズで閉じる。
+  document.addEventListener('pointerdown', (e) => {
+    if (menu.classList.contains('hidden')) return;
+    if (menu.contains(e.target)) return;
+    closeMessageMenu(false);
+  }, true);
+  window.addEventListener('scroll', () => closeMessageMenu(false), true);
+  window.addEventListener('resize', () => closeMessageMenu(false));
 }
 
 function renderChannelList() {
@@ -2456,9 +2566,49 @@ function renderMessageList() {
         </span>
         <span class="mail-preview">${preview}</span>
       </span>`;
-    row.onclick = () => selectMessage(m.id);
+    row.addEventListener('click', (e) => {
+      // 長押しでメニューを出した直後の合成 click は選択に使わない。
+      if (lpSuppressEl === row) {
+        lpSuppressEl = null;
+        e.preventDefault();
+        e.stopPropagation();
+        const menu = $('messageContextMenu');
+        if (menu && !menu.classList.contains('hidden')) {
+          const first = menu.querySelector('.ctx-item');
+          if (first) first.focus({ preventScroll: true });
+        }
+        return;
+      }
+      selectMessage(m.id);
+    });
+    row.addEventListener('mousedown', (e) => {
+      if (lpSuppressEl === row) e.preventDefault();
+    });
+    row.addEventListener('pointerdown', (e) => {
+      lpSuppressEl = null;
+      startLongPress(row, e, openMessageMenu);
+    });
+    row.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelLongPress();
+      if (lastLongPressEl === row && Date.now() - lastLongPressAt < 800) return;
+      const r = row.getBoundingClientRect();
+      let x = e.clientX;
+      let y = e.clientY;
+      if (!x && !y) {
+        x = r.left + 8;
+        y = r.top + Math.min(24, r.height / 2);
+      }
+      openMessageMenu(row, x, y);
+    });
     row.onkeydown = (e) => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectMessage(m.id); }
+      else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+        e.preventDefault();
+        const r = row.getBoundingClientRect();
+        openMessageMenu(row, r.left + 8, r.top + Math.min(24, r.height / 2));
+      }
     };
     el.appendChild(row);
   }
@@ -2526,6 +2676,78 @@ function selectMessage(id) {
   renderMessageList();
   renderMessageDetail(false);
   updateMobileView();
+}
+
+function refreshMessageViews() {
+  sortMessages();
+  renderMessageList();
+  if (state.selectedId != null) renderMessageDetail(true);
+  else updateDetailNav();
+  updateMobileView();
+}
+
+// markMessageRead / markMessageUnread は一覧メニューからの即時操作。
+function markMessageRead(id) {
+  const m = findMessage(id);
+  if (!m) return;
+  const ch = state.channels.find((c) => c.id === state.current);
+  if (m.unread) {
+    m.unread = false;
+    if (!m.read_at) m.read_at = Math.floor(Date.now() / 1000) || 1;
+    if (ch) {
+      ch.unread_count = Math.max(0, (Number(ch.unread_count) || 0) - 1);
+      renderChannelList();
+    }
+  }
+  api('/api/messages/' + encodeURIComponent(m.id) + '/read', { method: 'POST' }).catch(() => {});
+  refreshMessageViews();
+}
+
+function markMessageUnread(id) {
+  const m = findMessage(id);
+  if (!m) return;
+  const ch = state.channels.find((c) => c.id === state.current);
+  if (!m.unread) {
+    m.unread = true;
+    m.read_at = 0;
+    if (ch) {
+      ch.unread_count = (Number(ch.unread_count) || 0) + 1;
+      renderChannelList();
+    }
+  }
+  api('/api/messages/' + encodeURIComponent(m.id) + '/unread', { method: 'POST' }).catch(() => {});
+  refreshMessageViews();
+}
+
+async function deleteMessageWithConfirm(id) {
+  if (!confirm(tr('confirm.delete_message'))) return;
+  let res;
+  try {
+    res = await api('/api/messages/' + encodeURIComponent(id), { method: 'DELETE' });
+  } catch (_) {
+    toast(tr('toast.delete_failed'));
+    return;
+  }
+  if (!res.ok) { toast(tr('toast.delete_failed')); return; }
+  if (state.current) onLiveDelete(state.current, id);
+  toast(tr('toast.message_deleted'));
+}
+
+async function archiveReadMessages(id, name) {
+  if (!confirm(tr('confirm.archive_read', { name: name || '' }))) return;
+  let res;
+  try {
+    res = await api('/api/channels/' + encodeURIComponent(id) + '/archive', { method: 'POST' });
+  } catch (_) {
+    toast(tr('toast.archive_failed'));
+    return;
+  }
+  if (!res.ok) { toast(tr('toast.archive_failed')); return; }
+  let body = {};
+  try { body = await res.json(); } catch (_) {}
+  if (id === state.current) await loadMessages();
+  await refreshChannelCounts();
+  toast(tr('toast.archived', { count: Number(body.deleted) || 0 }));
 }
 
 function selectNeighbor(delta) {
@@ -2672,7 +2894,7 @@ function onLiveDelete(cid, id, chooseNeighbor = true) {
   updateMobileView();
 }
 
-// onLiveRead は既読イベントを一覧・本文・サイドバーへ反映する。
+// onLiveRead は既読/未読イベントを一覧・本文・サイドバーへ反映する。
 function onLiveRead(cid, data) {
   const ch = state.channels.find((c) => c.id === cid);
   if (!ch) return;
@@ -2695,10 +2917,17 @@ function onLiveRead(cid, data) {
   }
   const id = data && data.id != null ? String(data.id) : '';
   if (!id) return;
+  const toUnread = !!(data && data.unread === true);
   if (cid === state.current) {
     const m = findMessage(id);
     if (m) {
-      if (m.unread) {
+      if (toUnread) {
+        if (!m.unread) {
+          m.unread = true;
+          m.read_at = 0;
+          ch.unread_count = (Number(ch.unread_count) || 0) + 1;
+        }
+      } else if (m.unread) {
         m.unread = false;
         if (!m.read_at) m.read_at = now;
         ch.unread_count = Math.max(0, (Number(ch.unread_count) || 0) - 1);
@@ -2714,8 +2943,18 @@ function onLiveRead(cid, data) {
       return;
     }
   }
-  ch.unread_count = Math.max(0, (Number(ch.unread_count) || 0) - 1);
+  if (toUnread) {
+    ch.unread_count = (Number(ch.unread_count) || 0) + 1;
+  } else {
+    ch.unread_count = Math.max(0, (Number(ch.unread_count) || 0) - 1);
+  }
   renderChannelList();
+}
+
+// onLiveBulkDelete はアーカイブ(既読の一括削除)を一覧へ反映する。
+function onLiveBulkDelete(cid) {
+  if (cid === state.current) loadMessages();
+  refreshChannelCounts();
 }
 
 function renderMessage(m) {
@@ -3161,7 +3400,8 @@ function connectSSE() {
       return;
     }
     if (ev.type === 'delete') {
-      onLiveDelete(ev.channel_id, m && m.id);
+      if (m && m.bulk) onLiveBulkDelete(ev.channel_id);
+      else onLiveDelete(ev.channel_id, m && m.id);
       return;
     }
     if (ev.type !== 'message') return;
@@ -3268,6 +3508,77 @@ function nextRedirectPath() {
   return next;
 }
 
+// ---- 一覧/本文の高さ調整(幅 >= 760px) ----
+const SPLIT_STORAGE_KEY = 'mailboxSplitPercent';
+const SPLIT_MIN = 15;
+const SPLIT_MAX = 85;
+const SPLIT_DEFAULT = 50;
+let splitPercent = SPLIT_DEFAULT;
+try {
+  const saved = parseFloat(localStorage.getItem(SPLIT_STORAGE_KEY));
+  if (Number.isFinite(saved)) splitPercent = Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, saved));
+} catch (_) {}
+
+function applyMailboxSplit(pct, persist) {
+  splitPercent = Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, Number(pct)));
+  const mb = $('mailbox');
+  const sep = $('mailboxSplitter');
+  if (mb) mb.style.setProperty('--split', splitPercent + '%');
+  if (sep) sep.setAttribute('aria-valuenow', String(Math.round(splitPercent)));
+  if (persist) {
+    try { localStorage.setItem(SPLIT_STORAGE_KEY, String(Math.round(splitPercent))); } catch (_) {}
+  }
+}
+
+function wireMailboxSplitter() {
+  const sep = $('mailboxSplitter');
+  const mb = $('mailbox');
+  if (!sep || !mb) return;
+  applyMailboxSplit(splitPercent, false);
+  let dragging = false;
+  let pointerId = null;
+  const updateFromY = (clientY) => {
+    const rect = mb.getBoundingClientRect();
+    if (rect.height <= 0) return;
+    applyMailboxSplit(((clientY - rect.top) / rect.height) * 100, false);
+  };
+  sep.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    dragging = true;
+    pointerId = e.pointerId;
+    sep.classList.add('dragging');
+    try { sep.setPointerCapture(e.pointerId); } catch (_) {}
+    e.preventDefault();
+  });
+  sep.addEventListener('pointermove', (e) => {
+    if (!dragging || e.pointerId !== pointerId) return;
+    updateFromY(e.clientY);
+  });
+  const endDrag = (e) => {
+    if (!dragging || (e && e.pointerId !== pointerId)) return;
+    dragging = false;
+    pointerId = null;
+    sep.classList.remove('dragging');
+    if (e) {
+      try { if (sep.hasPointerCapture && sep.hasPointerCapture(e.pointerId)) sep.releasePointerCapture(e.pointerId); } catch (_) {}
+    }
+    applyMailboxSplit(splitPercent, true);
+  };
+  sep.addEventListener('pointerup', endDrag);
+  sep.addEventListener('pointercancel', endDrag);
+  sep.addEventListener('dblclick', (e) => {
+    e.preventDefault();
+    applyMailboxSplit(SPLIT_DEFAULT, true);
+  });
+  sep.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 10 : 5;
+    if (e.key === 'ArrowUp') { e.preventDefault(); applyMailboxSplit(splitPercent - step, true); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); applyMailboxSplit(splitPercent + step, true); }
+    else if (e.key === 'Home') { e.preventDefault(); applyMailboxSplit(SPLIT_MIN, true); }
+    else if (e.key === 'End') { e.preventDefault(); applyMailboxSplit(SPLIT_MAX, true); }
+  });
+}
+
 // ---- 初期化 ----
 async function init() {
   const me = await (await fetch('/api/me', { credentials: 'same-origin' })).json();
@@ -3336,6 +3647,8 @@ function wire() {
   document.addEventListener('pointerup', endLongPress);
   document.addEventListener('pointercancel', endLongPress);
   wireChannelContextMenu();
+  wireMessageContextMenu();
+  wireMailboxSplitter();
   // 背面スクリム(右側の余白)タップ: チャンネルは切り替えず閉じるだけ
   $('drawerScrim').onclick = () => $('app').classList.remove('drawer-open');
 
@@ -3347,6 +3660,7 @@ function wire() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeChannelMenu(false);
+      closeMessageMenu(false);
       closeModals();
       $('app').classList.remove('drawer-open');
       return;

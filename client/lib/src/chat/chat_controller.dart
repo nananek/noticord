@@ -356,6 +356,84 @@ class ChatController extends ChangeNotifier {
     }
   }
 
+  /// Marks a message as read from the mailbox menu.
+  Future<void> markRead(Object messageOrId) async {
+    final id = messageOrId is Message ? messageOrId.id : messageOrId.toString();
+    final message = _messageById(id);
+    if (message == null) return;
+    if (message.unread) {
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      _replaceMessage(
+        message.copyWith(unread: false, readAt: now == 0 ? 1 : now),
+      );
+      _updateChannelCounts(message.channelId, unreadDelta: -1);
+      _notify();
+    }
+    try {
+      await api.markMessageRead(id);
+    } catch (_) {
+      // Marking read is best-effort; the message stays read locally.
+    }
+  }
+
+  /// Marks a message as unread from the mailbox menu.
+  Future<void> markUnread(Object messageOrId) async {
+    final id = messageOrId is Message ? messageOrId.id : messageOrId.toString();
+    final message = _messageById(id);
+    if (message == null) return;
+    if (!message.unread) {
+      _replaceMessage(message.copyWith(unread: true, readAt: 0));
+      _updateChannelCounts(message.channelId, unreadDelta: 1);
+      _notify();
+    }
+    try {
+      await api.markMessageUnread(id);
+    } catch (_) {
+      // Marking unread is best-effort; the message stays unread locally.
+    }
+  }
+
+  /// Deletes a message and updates the current mailbox list locally.
+  Future<void> deleteMessage(Object messageOrId) async {
+    final id = messageOrId is Message ? messageOrId.id : messageOrId.toString();
+    final existing = _messageById(id);
+    final channelId = existing?.channelId ?? selected?.id;
+    try {
+      await api.deleteMessage(id);
+    } on UnauthorizedException {
+      _stopped = true;
+      await _notifyUnauthorized();
+      rethrow;
+    }
+    if (channelId != null) {
+      _applyDeletedMessage(channelId, id);
+      _notify();
+    }
+  }
+
+  /// Permanently deletes read, non-awaiting messages in a channel, reloads
+  /// the channel if it is open, and returns the deleted count.
+  Future<int> archiveRead(Object channelOrId) async {
+    final channelId = channelOrId is Channel
+        ? channelOrId.id
+        : channelOrId is Message
+        ? channelOrId.channelId
+        : channelOrId.toString();
+    int deleted;
+    try {
+      deleted = await api.archiveReadMessages(channelId);
+    } on UnauthorizedException {
+      _stopped = true;
+      await _notifyUnauthorized();
+      rethrow;
+    }
+    await refreshChannels();
+    if (selected?.id == channelId && !_disposed) {
+      await _loadMessages(selected!);
+    }
+    return deleted;
+  }
+
   Future<void> selectPreviousMessage() async {
     final index = selectedMessageIndex;
     if (index <= 0) return;
@@ -395,6 +473,20 @@ class ChatController extends ChangeNotifier {
     }
     final id = event.readId;
     if (id == null || id.isEmpty) return;
+    if (event.readUnread) {
+      if (selected?.id == event.channelId) {
+        final message = _messageById(id);
+        if (message != null) {
+          if (!message.unread) {
+            _replaceMessage(message.copyWith(unread: true, readAt: 0));
+            _updateChannelCounts(event.channelId, unreadDelta: 1);
+          }
+          return;
+        }
+      }
+      _updateChannelCounts(event.channelId, unreadDelta: 1);
+      return;
+    }
     if (selected?.id == event.channelId) {
       final message = _messageById(id);
       if (message != null) {
@@ -406,6 +498,37 @@ class ChatController extends ChangeNotifier {
       }
     }
     _updateChannelCounts(event.channelId, unreadDelta: -1);
+  }
+
+  void _applyDeletedMessage(String channelId, String deletedId) {
+    if (selected?.id == channelId) {
+      final index = messages.indexWhere((m) => m.id == deletedId);
+      if (index >= 0) {
+        final old = messages[index];
+        final next = [...messages]..removeAt(index);
+        messages = next;
+        if (old.unread || old.awaiting) {
+          _updateChannelCounts(
+            channelId,
+            unreadDelta: old.unread ? -1 : 0,
+            awaitingDelta: old.awaiting ? -1 : 0,
+          );
+        }
+        if (selectedMessageId == deletedId) {
+          if (messages.isEmpty) {
+            selectedMessageId = null;
+          } else {
+            final neighbor = messages[index < messages.length
+                ? index
+                : messages.length - 1];
+            selectedMessageId = neighbor.id;
+            if (neighbor.unread) {
+              unawaited(selectMessage(neighbor.id));
+            }
+          }
+        }
+      }
+    }
   }
 
   void _subscribeEvents() {
@@ -476,36 +599,18 @@ class ChatController extends ChangeNotifier {
         }
         _notify();
       case RealtimeEventType.delete:
+        if (event.bulkDelete) {
+          if (selected?.id == event.channelId) {
+            unawaited(_loadMessages(selected!));
+          } else {
+            unawaited(refreshChannels());
+          }
+          _notify();
+          return;
+        }
         final deletedId = event.deletedId;
         if (deletedId == null) return;
-        if (selected?.id == event.channelId) {
-          final index = messages.indexWhere((m) => m.id == deletedId);
-          if (index >= 0) {
-            final old = messages[index];
-            final next = [...messages]..removeAt(index);
-            messages = next;
-            if (old.unread || old.awaiting) {
-              _updateChannelCounts(
-                event.channelId,
-                unreadDelta: old.unread ? -1 : 0,
-                awaitingDelta: old.awaiting ? -1 : 0,
-              );
-            }
-            if (selectedMessageId == deletedId) {
-              if (messages.isEmpty) {
-                selectedMessageId = null;
-              } else {
-                final neighbor = messages[index < messages.length
-                    ? index
-                    : messages.length - 1];
-                selectedMessageId = neighbor.id;
-                if (neighbor.unread) {
-                  unawaited(selectMessage(neighbor.id));
-                }
-              }
-            }
-          }
-        }
+        _applyDeletedMessage(event.channelId, deletedId);
         _notify();
       case RealtimeEventType.modal:
         final request = event.modal;

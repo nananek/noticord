@@ -18,6 +18,13 @@ noticord のクライアントアプリです。対象プラットフォーム�
 - メールボックス形式のメッセージ一覧(未対応 → 未読 → その他の順、各グループ内は新しい順)。
   行には未対応/未読の表示、送信者、時刻、本文または embed のプレビューを出し、選択中はハイライトします。
   広い画面は一覧と本文を上下に表示し、狭い画面は一覧から詳細ページへ遷移します
+- 一覧行の長押しメニュー: 「既読にする」(`POST /api/messages/{id}/read`)、「未読にする」
+  (`POST /api/messages/{id}/unread`)、「削除」(`DELETE /api/messages/{id}`、確認ダイアログ付き)。
+  削除時に選択中のメッセージなら隣へ移動します
+- チャンネルの長押しメニュー: 「既読を一括削除」(`POST /api/channels/{id}/archive`、確認ダイアログ付き)。
+  既読で未対応でないメッセージだけを物理削除し、削除件数を通知します
+- 幅 760px 以上の広い画面では一覧と本文の間にドラッグ可能な分割バーを表示し、ダブルタップで
+  既定(半々)に戻します。狭い画面では表示しません
 - メッセージ詳細(本文、embed、添付、時刻、編集済み表示、前/次メッセージ移動)。
   未読メッセージを選択すると `POST /api/messages/{id}/read` で既読にします
 - 本文の既存描画(`MessageTile`)を再利用し、ボタン components の表示と押下
@@ -53,15 +60,20 @@ noticord のクライアントアプリです。対象プラットフォーム�
 | グループ折りたたみ | `PATCH /api/groups/{id}` (`{"collapsed": bool}`) |
 | メッセージ一覧 | `GET /api/channels/{id}/messages?limit=500` |
 | メッセージ既読 | `POST /api/messages/{id}/read` (`{"ok": true}`) |
+| メッセージ未読 | `POST /api/messages/{id}/unread` (`{"ok": true}`、冪等) |
+| メッセージ削除 | `DELETE /api/messages/{id}` (`{"ok": true}`) |
 | ボタン押下 | `POST /api/messages/{id}/interact` (`{"custom_id": "..."}`) |
 | チャンネル既読 | `POST /api/channels/{id}/read` (204、未読を一括既読にし、FCM 通知も dismiss) |
+| チャンネル既読一括削除 | `POST /api/channels/{id}/archive` (`{"deleted": N}`、既読かつ未対応でないメッセージを物理削除) |
 | チャンネル通知消去 | `POST /api/channels/{id}/dismiss` (204、既読状態は変えず FCM 通知のみ dismiss) |
 | リアルタイム更新 | `GET /api/events` (SSE) |
 | コード交換 | `POST /api/app-auth/exchange` (`{"code": "..."}`) |
 
 SSE は `data: {"type": "message"|"update"|"delete"|"read"|"modal", "channel_id": "...", "data": ...}`
 形式で、接続直後に `event: ready` と keepalive コメント行が届きます。`read` は
-`{"id": "..."}` または一括既読の `{"all": true}` を持ち、サイドバーと一覧の未読表示を更新します。
+`{"id": "...", "unread": bool}` または一括既読の `{"all": true}` を持ち、`unread: true` なら未読へ戻します。
+`delete` は単体削除の `{"id": "..."}` のほか、一括削除の `{"bulk": true}` を持ち、該当チャンネルを
+表示中なら再取得して残りのメッセージだけを表示します。いずれもサイドバーと一覧の未読表示を更新します。
 
 ## 通知と接続維持
 

@@ -12,9 +12,13 @@ Embeds are rendered Discord-style in the history view.
 The Android app is distributed from a self-hosted F-Droid repository.
 It shows unread and awaiting counts in the channel list, lets you toggle notification sound in
 Settings (on by default), dismisses a channel's notifications when opened
-(`POST /api/channels/{id}/dismiss`), marks messages read individually
-(`POST /api/messages/{id}/read`), and lets `POST /api/channels/{id}/read` mark a whole channel read
-and dismiss its notifications. FCM messages are data-only so the app can display and cancel them locally.
+(`POST /api/channels/{id}/dismiss`), and marks messages read individually
+(`POST /api/messages/{id}/read`). Long-pressing a message opens a menu to mark it read, mark it unread
+(`POST /api/messages/{id}/unread`), or delete it (`DELETE /api/messages/{id}`); long-pressing a channel
+offers bulk deletion of read, non-awaiting messages (`POST /api/channels/{id}/archive`).
+`POST /api/channels/{id}/read` marks a whole channel read and dismisses its notifications. On wide
+screens, a splitter between the list and detail panes can be dragged and double-tapped to reset.
+FCM messages are data-only so the app can display and cancel them locally.
 See [`client/README.md`](client/README.md).
 
 ```
@@ -201,6 +205,14 @@ docker compose up -d --build
    clears when the bot edits the message. Opening a channel dismisses its notifications on registered
    devices (including FCM notifications on Android). Embeds (title / description / fields / image /
    footer / color / basic Markdown) are rendered.
+   - Right-click or long-press a list row for **Mark as read**, **Mark as unread**, and **Delete**
+     (ContextMenu or Shift+F10 also opens the menu; Esc or an outside click closes it). Delete asks for
+     confirmation, and deleting the selected message selects a neighbor instead.
+   - The channel menu's **Delete read messages** permanently removes only read, non-awaiting messages in
+     that channel (`POST /api/channels/{id}/archive`, attachments included; irreversible). Open clients
+     receive a bulk delete over SSE and show only the remaining unread/awaiting messages.
+   - At widths of 760px and above, drag the splitter between the list and detail panes to resize them.
+     Double-click resets to the default half, arrow keys adjust it, and the height is saved in the browser.
 5. Manage passkeys, linked devices, and bots, and log out from the tabs in Settings. Create multiple named bots in the **Bots** tab; each can be renamed, have its token reissued, or be deleted. A token plaintext is shown only once when created or reissued.
 
 ### Discord compatibility

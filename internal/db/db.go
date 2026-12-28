@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS messages (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_created_id ON messages(created_at DESC, id DESC);
 
 -- 添付はファイルシステムではなく DB に保持する。メッセージを削除した時に
 -- バイト列も必ず消えるよう FK cascade を使う。
@@ -321,8 +322,17 @@ func migrate(d *sql.DB) error {
 	}
 
 	// channel_id 列が確実に存在してから(旧DBでは上の ALTER 後)インデックスを張る。
-	if _, err := d.Exec("CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id, created_at DESC)"); err != nil {
-		return err
+	for _, idx := range []string{
+		"CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id, created_at DESC)",
+		"CREATE INDEX IF NOT EXISTS idx_messages_channel_created ON messages(channel_id, created_at DESC, id DESC)",
+		"CREATE INDEX IF NOT EXISTS idx_messages_channel_read ON messages(channel_id, read_at)",
+		"CREATE INDEX IF NOT EXISTS idx_messages_channel_awaiting ON messages(channel_id, awaiting)",
+		"CREATE INDEX IF NOT EXISTS idx_messages_created_id ON messages(created_at DESC, id DESC)",
+		"CREATE INDEX IF NOT EXISTS idx_tokens_channel ON tokens(channel_id)",
+	} {
+		if _, err := d.Exec(idx); err != nil {
+			return err
+		}
 	}
 
 	// 既定チャンネルを保証し、未割り当てのトークン/メッセージを移行する。
@@ -1094,9 +1104,20 @@ func ListMessagesByChannel(d *sql.DB, channelID string, limit int) ([]Message, e
 	if err != nil {
 		return nil, err
 	}
+	if len(ms) == 0 {
+		return ms, nil
+	}
+	ids := make([]int64, len(ms))
 	for i := range ms {
-		if ms[i].Attachments, err = ListAttachmentsByMessage(d, ms[i].ID); err != nil {
-			return nil, err
+		ids[i] = ms[i].ID
+	}
+	byMsg, err := listAttachmentsByMessages(d, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range ms {
+		if as := byMsg[ms[i].ID]; len(as) > 0 {
+			ms[i].Attachments = as
 		}
 	}
 	return ms, nil
@@ -1213,6 +1234,39 @@ func ListAttachmentsByMessage(d *sql.DB, messageID int64) ([]Attachment, error) 
 	return listAttachmentsByMessage(d, messageID, false)
 }
 
+// listAttachmentsByMessages は複数メッセージの添付を1回の IN クエリで取得する。
+// 添付の順序は各メッセージ内で id 昇順(従来の ListAttachmentsByMessage と同じ)。
+func listAttachmentsByMessages(d *sql.DB, messageIDs []int64) (map[int64][]Attachment, error) {
+	out := make(map[int64][]Attachment, len(messageIDs))
+	if len(messageIDs) == 0 {
+		return out, nil
+	}
+	marks := make([]string, len(messageIDs))
+	args := make([]any, len(messageIDs))
+	for i, id := range messageIDs {
+		marks[i] = "?"
+		args[i] = id
+	}
+	rows, err := d.Query(
+		"SELECT id,public_id,message_id,filename,description,content_type,size,created_at FROM attachments WHERE message_id IN ("+strings.Join(marks, ",")+") ORDER BY id",
+		args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a Attachment
+		if err := rows.Scan(&a.ID, &a.PublicID, &a.MessageID, &a.Filename, &a.Description, &a.ContentType, &a.Size, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		out[a.MessageID] = append(out[a.MessageID], a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func listAttachmentsByMessage(d *sql.DB, messageID int64, withData bool) ([]Attachment, error) {
 	cols := "id,public_id,message_id,filename,description,content_type,size,created_at"
 	if withData {
@@ -1265,6 +1319,22 @@ func MarkChannelMessagesRead(d *sql.DB, channelID string, at int64) error {
 		"UPDATE messages SET read_at=? WHERE channel_id=? AND COALESCE(token_id,'')<>'' AND read_at=0",
 		at, channelID)
 	return err
+}
+
+// MarkMessageUnread はメッセージを未読に戻す(read_at=0)。冪等。
+func MarkMessageUnread(d *sql.DB, id int64) error {
+	_, err := d.Exec("UPDATE messages SET read_at=0 WHERE id=?", id)
+	return err
+}
+
+// DeleteReadMessagesByChannel は「既読で未対応でない」メッセージだけを物理削除する。
+// 添付は FK cascade で消える。削除件数を返す。
+func DeleteReadMessagesByChannel(d *sql.DB, channelID string) (int64, error) {
+	res, err := d.Exec("DELETE FROM messages WHERE channel_id=? AND read_at > 0 AND awaiting = 0", channelID)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 func DeleteMessage(d *sql.DB, id int64) error {

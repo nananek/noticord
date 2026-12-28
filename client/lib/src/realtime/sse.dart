@@ -69,6 +69,8 @@ class RealtimeEvent {
     this.deletedId,
     this.readId,
     this.readAll = false,
+    this.readUnread = false,
+    this.bulkDelete = false,
     this.modal,
   });
 
@@ -78,6 +80,8 @@ class RealtimeEvent {
   final String? deletedId;
   final String? readId;
   final bool readAll;
+  final bool readUnread;
+  final bool bulkDelete;
   final ModalRequest? modal;
 
   /// Parses the server payload `{type, channel_id, data}`. Returns null for
@@ -114,19 +118,24 @@ class RealtimeEvent {
         );
       case 'delete':
         String? deletedId;
-        if (data is Map && data['id'] != null) {
-          deletedId = data['id'].toString();
+        var bulkDelete = false;
+        if (data is Map) {
+          if (data['id'] != null) deletedId = data['id'].toString();
+          bulkDelete = data['bulk'] == true;
         }
         return RealtimeEvent(
           type: RealtimeEventType.delete,
           channelId: channelId,
           deletedId: deletedId,
+          bulkDelete: bulkDelete,
         );
       case 'read':
         var readAll = false;
+        var readUnread = false;
         String? readId;
         if (data is Map) {
           readAll = data['all'] == true;
+          readUnread = data['unread'] == true;
           if (data['id'] != null) readId = data['id'].toString();
         }
         return RealtimeEvent(
@@ -134,6 +143,7 @@ class RealtimeEvent {
           channelId: channelId,
           readId: readId,
           readAll: readAll,
+          readUnread: readUnread,
         );
       case 'modal':
         if (data is! Map) return null;
