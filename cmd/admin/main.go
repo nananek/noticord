@@ -199,6 +199,7 @@ func (s *server) routes(static http.Handler) http.Handler {
 	// Webhook / メッセージ単体操作
 	mux.Handle("DELETE /api/tokens/{id}", s.protect(s.deleteToken))
 	mux.Handle("DELETE /api/messages/{id}", s.protect(s.deleteMessage))
+	mux.Handle("POST /api/messages/{id}/read", s.protect(s.markMessageRead))
 	mux.Handle("POST /api/test", s.protect(s.testPush))
 
 	// 開いている画面へのリアルタイム配信(SSE)

@@ -110,3 +110,170 @@ func TestEnsureSecretIsGeneratedOnceAndPersisted(t *testing.T) {
 		t.Fatal("secret changed across reopen")
 	}
 }
+
+func TestOpenMarksLegacyMessagesReadOnMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-read.db")
+	legacy, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := legacy.Exec(`
+CREATE TABLE messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token_id TEXT,
+  channel_id TEXT,
+  username TEXT NOT NULL DEFAULT '',
+  avatar TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL DEFAULT '',
+  embeds TEXT NOT NULL DEFAULT '',
+  raw TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+INSERT INTO messages(id,token_id,channel_id,username,embeds,raw,created_at) VALUES(1,'wh','ch','test','[]','{}',12345);
+`); err != nil {
+		legacy.Close()
+		t.Fatal(err)
+	}
+	legacy.Close()
+
+	d, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	m, err := GetMessage(d, 1)
+	if err != nil || m == nil {
+		t.Fatalf("get migrated message: %#v, %v", m, err)
+	}
+	if m.ReadAt != 12345 {
+		t.Fatalf("read_at = %d, want created_at 12345", m.ReadAt)
+	}
+	if m.Unread {
+		t.Fatal("migrated legacy message must not be unread")
+	}
+	if m.Awaiting {
+		t.Fatal("migrated legacy message must not be awaiting")
+	}
+}
+
+func TestMessageReadUnreadAndAwaiting(t *testing.T) {
+	d, err := Open(filepath.Join(t.TempDir(), "mailbox.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	ch, err := CreateChannel(d, "alerts", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	webhookID, err := AddMessage(d, Message{TokenID: "wh", ChannelID: ch.ID, Username: "grafana", Content: "alert", CreatedAt: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	botID, err := AddMessage(d, Message{AuthorID: "bot", ChannelID: ch.ID, Username: "bot", Content: "question",
+		Components: `[{"type":1,"components":[{"type":2,"custom_id":"ok","label":"OK"}]}]`, CreatedAt: 101})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainBotID, err := AddMessage(d, Message{AuthorID: "bot", ChannelID: ch.ID, Username: "bot", Content: "plain",
+		Components: `[{"type":1,"components":[]}]`, CreatedAt: 102})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wm, err := GetMessage(d, webhookID)
+	if err != nil || wm == nil {
+		t.Fatalf("get webhook message: %#v, %v", wm, err)
+	}
+	if !wm.Unread || wm.ReadAt != 0 || wm.Awaiting {
+		t.Fatalf("webhook message = %+v", wm)
+	}
+	bm, err := GetMessage(d, botID)
+	if err != nil || bm == nil {
+		t.Fatalf("get bot message: %#v, %v", bm, err)
+	}
+	if bm.Unread || !bm.Awaiting || bm.ReadAt != 0 {
+		t.Fatalf("bot interactive message = %+v", bm)
+	}
+	pm, err := GetMessage(d, plainBotID)
+	if err != nil || pm == nil || pm.Awaiting || pm.Unread {
+		t.Fatalf("plain bot message = %#v, %v", pm, err)
+	}
+
+	channels, err := ListChannels(d)
+	if err != nil {
+		t.Fatalf("list channels: %v", err)
+	}
+	var alerts *Channel
+	for i := range channels {
+		if channels[i].ID == ch.ID {
+			alerts = &channels[i]
+		}
+	}
+	if alerts == nil || alerts.UnreadCount != 1 || alerts.AwaitingCount != 1 {
+		t.Fatalf("channel counts = %+v", alerts)
+	}
+
+	if err := MarkMessageRead(d, webhookID, 500); err != nil {
+		t.Fatal(err)
+	}
+	if err := MarkMessageRead(d, webhookID, 600); err != nil {
+		t.Fatal(err)
+	}
+	wm, _ = GetMessage(d, webhookID)
+	if wm.ReadAt != 500 || wm.Unread {
+		t.Fatalf("after read = %+v", wm)
+	}
+
+	// 編集すると awaiting は解除され、コンポーネントが残っていても未対応に戻らない。
+	if err := UpdateMessageBody(d, botID, "answered", "[]", bm.Components, "{}", 700); err != nil {
+		t.Fatal(err)
+	}
+	bm, _ = GetMessage(d, botID)
+	if bm.Awaiting || bm.EditedAt != 700 {
+		t.Fatalf("after bot edit = %+v", bm)
+	}
+
+	// チャンネル一括既読は未読 Webhook メッセージだけを既読にする。
+	secondID, err := AddMessage(d, Message{TokenID: "wh", ChannelID: ch.ID, Username: "grafana", Content: "second", CreatedAt: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := GetMessage(d, secondID)
+	if !before.Unread {
+		t.Fatal("new webhook message must be unread")
+	}
+	if err := MarkChannelMessagesRead(d, ch.ID, 800); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := GetMessage(d, secondID)
+	if after.ReadAt != 800 || after.Unread {
+		t.Fatalf("after channel read = %+v", after)
+	}
+	channels, _ = ListChannels(d)
+	for _, c := range channels {
+		if c.ID == ch.ID && (c.UnreadCount != 0 || c.AwaitingCount != 0) {
+			t.Fatalf("channel counts after read = %+v", c)
+		}
+	}
+}
+
+func TestHasInteractiveComponents(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want bool
+	}{
+		{"", false},
+		{"[]", false},
+		{"null", false},
+		{`[{"components":[]}]`, false},
+		{`[{"components":[{"type":2,"custom_id":"ok","label":"OK"}]}]`, true},
+		{`[{"components":[{"type":3,"custom_id":"sel","options":[]}]}]`, true},
+	}
+	for _, tc := range cases {
+		if got := HasInteractiveComponents(tc.raw); got != tc.want {
+			t.Errorf("HasInteractiveComponents(%q) = %v, want %v", tc.raw, got, tc.want)
+		}
+	}
+}
