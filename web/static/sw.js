@@ -38,15 +38,26 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const targetUrl = (event.notification.data && event.notification.data.url) || '/';
-  // URL から ?c=<channel> を抽出して、既存ウィンドウにチャンネル切替を伝える。
+  // URL から ?c=<channel>&m=<message> を抽出して、既存ウィンドウに切替を伝える。
   let channel = '';
-  try { channel = new URL(targetUrl, self.location.origin).searchParams.get('c') || ''; } catch (_) {}
+  let message = '';
+  try {
+    const params = new URL(targetUrl, self.location.origin).searchParams;
+    channel = params.get('c') || '';
+    message = params.get('m') || '';
+  } catch (_) {}
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const c of clients) {
         if ('focus' in c) {
-          c.postMessage(channel ? { type: 'navigate', channel } : { type: 'refresh' });
+          if (channel) {
+            const msg = { type: 'navigate', channel };
+            if (message) msg.message = message;
+            c.postMessage(msg);
+          } else {
+            c.postMessage({ type: 'refresh' });
+          }
           return c.focus();
         }
       }
