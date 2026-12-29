@@ -20,7 +20,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 )
@@ -130,56 +129,66 @@ func main() {
 
 	// Service Worker の notificationclick がチャンネルとメッセージを
 	// 既存ウィンドウへ postMessage することを、実際の sw.js を評価して確認する。
-	// new Function を使うため、この評価の間だけ CSP の eval 制限を外す。
+	// CSP の下でも動くよう、eval ではなく同オリジンの script タグで
+	// /sw.js を読み込み、window 上でイベントを模擬する。
 	var swClick map[string]any
-	err = chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
-		return page.SetBypassCSP(true).Do(ctx)
-	}))
-	if err == nil {
-		err = chromedp.Run(ctx,
-			chromedp.Evaluate(`(() => {
-				window.__swResult = null;
-				fetch('/sw.js')
-					.then((r) => r.text())
-					.then((src) => {
-						const listeners = {};
-						const posted = [];
-						const swSelf = {
-							addEventListener: (type, fn) => { listeners[type] = fn; },
-							location: { origin: location.origin },
-							clients: {
-								matchAll: () => Promise.resolve([{
-									focus: () => Promise.resolve(),
-									postMessage: (msg) => posted.push(msg),
-								}]),
-								openWindow: () => Promise.resolve(null),
-							},
-							registration: {
-								showNotification: () => Promise.resolve(),
-								getNotifications: () => Promise.resolve([]),
-							},
-						};
-						new Function('self', src)(swSelf);
-						let waited = null;
-						listeners.notificationclick({
-							notification: { close() {}, data: { url: '/?c=chan1&m=42' } },
-							waitUntil: (p) => { waited = p; },
-						});
-						Promise.resolve(waited).then(() => {
-							window.__swResult = { posted };
-						});
-					})
-					.catch((e) => { window.__swResult = { error: String(e) }; });
+	err = chromedp.Run(ctx,
+		chromedp.Evaluate(`(() => {
+			window.__swPosted = [];
+			window.__swError = null;
+			window.__swLoaded = false;
+			window.__swDone = false;
+			window.clients = {
+				matchAll: () => Promise.resolve([{
+					focus: () => Promise.resolve(),
+					postMessage: (msg) => window.__swPosted.push(msg),
+				}]),
+				openWindow: () => Promise.resolve(null),
+			};
+			window.registration = {
+				showNotification: () => Promise.resolve(),
+				getNotifications: () => Promise.resolve([]),
+				claim: () => Promise.resolve(),
+			};
+			const script = document.createElement('script');
+			script.src = '/sw.js';
+			script.onload = () => { window.__swLoaded = true; };
+			script.onerror = () => {
+				window.__swError = 'failed to load /sw.js';
+				window.__swLoaded = true;
+			};
+			document.head.appendChild(script);
+			return true;
+		})()`, nil),
+		chromedp.Poll(`window.__swLoaded === true`, nil),
+		chromedp.Evaluate(`(() => {
+			const ev = new Event('notificationclick');
+			ev.notification = { close() {}, data: { url: '/?c=chan1&m=42' } };
+			let waited = null;
+			ev.waitUntil = (p) => { waited = p; };
+			try {
+				window.dispatchEvent(ev);
+			} catch (e) {
+				window.__swError = String(e);
+				window.__swDone = true;
 				return true;
-			})()`, nil),
-			chromedp.Poll(`window.__swResult != null`, nil),
-			chromedp.Evaluate(`(() => window.__swResult)()`, &swClick),
-		)
-	}
-	_ = chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
-		return page.SetBypassCSP(false).Do(ctx)
-	}))
-	swOK := err == nil
+			}
+			Promise.resolve(waited).then(
+				() => { window.__swDone = true; },
+				(e) => {
+					window.__swError = String(e);
+					window.__swDone = true;
+				},
+			);
+			return true;
+		})()`, nil),
+		chromedp.Poll(`window.__swDone === true`, nil),
+		chromedp.Evaluate(`(() => ({
+			posted: window.__swPosted,
+			error: window.__swError || null,
+		}))()`, &swClick),
+	)
+	swOK := err == nil && swClick["error"] == nil
 	if posted, ok := swClick["posted"].([]any); ok && len(posted) == 1 {
 		msg, _ := posted[0].(map[string]any)
 		swOK = swOK && msg["type"] == "navigate" &&
