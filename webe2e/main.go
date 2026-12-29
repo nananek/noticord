@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -125,6 +126,53 @@ func main() {
 		chromedp.WaitVisible("#app", chromedp.ByID),
 	)
 	check("ログインしてアプリ画面が表示される", err == nil, fmt.Sprint(err))
+
+	// Service Worker の notificationclick がチャンネルとメッセージを
+	// 既存ウィンドウへ postMessage することを、実際の sw.js を評価して確認する。
+	var swClick map[string]any
+	err = chromedp.Run(ctx,
+		chromedp.Evaluate(`(async () => {
+			const src = await (await fetch('/sw.js')).text();
+			const listeners = {};
+			const posted = [];
+			const swSelf = {
+				addEventListener: (type, fn) => { listeners[type] = fn; },
+				location: { origin: location.origin },
+				clients: {
+					matchAll: async () => [{
+						focus: async () => {},
+						postMessage: (msg) => posted.push(msg),
+					}],
+					openWindow: async () => null,
+				},
+				registration: {
+					showNotification: async () => {},
+					getNotifications: async () => [],
+				},
+			};
+			new Function('self', src)(swSelf);
+			let waited = null;
+			listeners.notificationclick({
+				notification: { close() {}, data: { url: '/?c=chan1&m=42' } },
+				waitUntil: (p) => { waited = p; },
+			});
+			await waited;
+			return { posted };
+		})()`, &swClick),
+	)
+	swOK := err == nil
+	if posted, ok := swClick["posted"].([]any); ok && len(posted) == 1 {
+		msg, _ := posted[0].(map[string]any)
+		swOK = swOK && msg["type"] == "navigate" &&
+			msg["channel"] == "chan1" && msg["message"] == "42"
+	} else {
+		swOK = false
+	}
+	check(
+		"Service Worker の通知クリックが message を既存ウィンドウへ通知する",
+		swOK,
+		fmt.Sprintf("err=%v state=%v", err, swClick),
+	)
 
 	// モーダルの描画: 定義を渡して開き、入力して送信するところまで確認する。
 	// interaction は存在しない ID なのでサーバーはエラーを返し、画面には
@@ -459,6 +507,67 @@ func main() {
 	_ = chromedp.Run(ctx, chromedp.Evaluate(`(() => {
 		if (window.__realFetch) window.fetch = window.__realFetch;
 	})()`, nil))
+
+	// ?c=<channel>&m=<message> で初期表示時に該当メッセージが選択される。
+	var urlNav map[string]any
+	err = chromedp.Run(ctx,
+		chromedp.Evaluate(`(async () => {
+			const realFetch = window.fetch;
+			const json = (body) => new Response(JSON.stringify(body), {
+				status: 200,
+				headers: { 'Content-Type': 'application/json' },
+			});
+			window.fetch = async (url, opts) => {
+				const u = String(url);
+				if (u === '/api/channels') {
+					return json([{
+						id: 'chan-url', name: 'url-notice', topic: '', position: 0,
+						group_id: '', notify: true, sound: true, badge: true,
+						created_at: 1, unread_count: 0, awaiting_count: 0,
+					}]);
+				}
+				if (u === '/api/groups') return json([]);
+				if (u === '/api/channels/chan-url/messages?limit=500') {
+					return json([
+						{ id: 1, channel_id: 'chan-url', token_id: 'wh', username: 'u',
+							content: 'url first', embeds: '[]', components: '[]',
+							created_at: 100, read_at: 10, unread: false, awaiting: false },
+						{ id: 2, channel_id: 'chan-url', token_id: 'wh', username: 'u',
+							content: 'url target', embeds: '[]', components: '[]',
+							created_at: 200, read_at: 10, unread: false, awaiting: false },
+					]);
+				}
+				if (u.endsWith('/dismiss')) return json({ ok: true });
+				return realFetch(url, opts);
+			};
+			try {
+				disconnectSSE();
+				history.replaceState(null, '', '/?c=chan-url&m=2');
+				await init();
+				const detail = document.getElementById('messageDetail');
+				return {
+					current: state.current,
+					selected: state.selectedId == null ? null : String(state.selectedId),
+					detailOpen: state.detailOpen,
+					detailText: detail ? detail.textContent : '',
+					search: location.search,
+				};
+			} finally {
+				window.fetch = realFetch;
+				disconnectSSE();
+			}
+		})()`, &urlNav),
+	)
+	urlOK := err == nil &&
+		urlNav["current"] == "chan-url" &&
+		urlNav["selected"] == "2" &&
+		urlNav["detailOpen"] == true &&
+		strings.Contains(fmt.Sprint(urlNav["detailText"]), "url target")
+	check(
+		"?c=&m= のURLで該当メッセージが選択表示される",
+		urlOK,
+		fmt.Sprintf("err=%v state=%v", err, urlNav),
+	)
 
 	mu.Lock()
 	exc := append([]string(nil), exceptions...)
