@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 )
@@ -129,37 +130,55 @@ func main() {
 
 	// Service Worker の notificationclick がチャンネルとメッセージを
 	// 既存ウィンドウへ postMessage することを、実際の sw.js を評価して確認する。
+	// new Function を使うため、この評価の間だけ CSP の eval 制限を外す。
 	var swClick map[string]any
-	err = chromedp.Run(ctx,
-		chromedp.Evaluate(`(async () => {
-			const src = await (await fetch('/sw.js')).text();
-			const listeners = {};
-			const posted = [];
-			const swSelf = {
-				addEventListener: (type, fn) => { listeners[type] = fn; },
-				location: { origin: location.origin },
-				clients: {
-					matchAll: async () => [{
-						focus: async () => {},
-						postMessage: (msg) => posted.push(msg),
-					}],
-					openWindow: async () => null,
-				},
-				registration: {
-					showNotification: async () => {},
-					getNotifications: async () => [],
-				},
-			};
-			new Function('self', src)(swSelf);
-			let waited = null;
-			listeners.notificationclick({
-				notification: { close() {}, data: { url: '/?c=chan1&m=42' } },
-				waitUntil: (p) => { waited = p; },
-			});
-			await waited;
-			return { posted };
-		})()`, &swClick),
-	)
+	err = chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
+		return page.SetBypassCSP(true).Do(ctx)
+	}))
+	if err == nil {
+		err = chromedp.Run(ctx,
+			chromedp.Evaluate(`(() => {
+				window.__swResult = null;
+				fetch('/sw.js')
+					.then((r) => r.text())
+					.then((src) => {
+						const listeners = {};
+						const posted = [];
+						const swSelf = {
+							addEventListener: (type, fn) => { listeners[type] = fn; },
+							location: { origin: location.origin },
+							clients: {
+								matchAll: () => Promise.resolve([{
+									focus: () => Promise.resolve(),
+									postMessage: (msg) => posted.push(msg),
+								}]),
+								openWindow: () => Promise.resolve(null),
+							},
+							registration: {
+								showNotification: () => Promise.resolve(),
+								getNotifications: () => Promise.resolve([]),
+							},
+						};
+						new Function('self', src)(swSelf);
+						let waited = null;
+						listeners.notificationclick({
+							notification: { close() {}, data: { url: '/?c=chan1&m=42' } },
+							waitUntil: (p) => { waited = p; },
+						});
+						Promise.resolve(waited).then(() => {
+							window.__swResult = { posted };
+						});
+					})
+					.catch((e) => { window.__swResult = { error: String(e) }; });
+				return true;
+			})()`, nil),
+			chromedp.Poll(`window.__swResult != null`, nil),
+			chromedp.Evaluate(`(() => window.__swResult)()`, &swClick),
+		)
+	}
+	_ = chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
+		return page.SetBypassCSP(false).Do(ctx)
+	}))
 	swOK := err == nil
 	if posted, ok := swClick["posted"].([]any); ok && len(posted) == 1 {
 		msg, _ := posted[0].(map[string]any)
@@ -509,10 +528,12 @@ func main() {
 	})()`, nil))
 
 	// ?c=<channel>&m=<message> で初期表示時に該当メッセージが選択される。
+	// init() は async なので、完了フラグを Poll で待ってから同期評価で結果を読む。
 	var urlNav map[string]any
 	err = chromedp.Run(ctx,
-		chromedp.Evaluate(`(async () => {
+		chromedp.Evaluate(`(() => {
 			const realFetch = window.fetch;
+			window.__urlRealFetch = realFetch;
 			const json = (body) => new Response(JSON.stringify(body), {
 				status: 200,
 				headers: { 'Content-Type': 'application/json' },
@@ -540,24 +561,36 @@ func main() {
 				if (u.endsWith('/dismiss')) return json({ ok: true });
 				return realFetch(url, opts);
 			};
-			try {
-				disconnectSSE();
-				history.replaceState(null, '', '/?c=chan-url&m=2');
-				await init();
-				const detail = document.getElementById('messageDetail');
-				return {
-					current: state.current,
-					selected: state.selectedId == null ? null : String(state.selectedId),
-					detailOpen: state.detailOpen,
-					detailText: detail ? detail.textContent : '',
-					search: location.search,
-				};
-			} finally {
-				window.fetch = realFetch;
-				disconnectSSE();
-			}
+			window.__urlInitDone = false;
+			window.__urlErr = null;
+			disconnectSSE();
+			history.replaceState(null, '', '/?c=chan-url&m=2');
+			init()
+				.then(() => { window.__urlInitDone = true; })
+				.catch((e) => {
+					window.__urlErr = String(e);
+					window.__urlInitDone = true;
+				});
+			return true;
+		})()`, nil),
+		chromedp.Poll(`window.__urlInitDone === true`, nil),
+		chromedp.Evaluate(`(() => {
+			const detail = document.getElementById('messageDetail');
+			return {
+				current: state.current,
+				selected: state.selectedId == null ? null : String(state.selectedId),
+				detailOpen: state.detailOpen,
+				detailText: detail ? detail.textContent : '',
+				search: location.search,
+				error: window.__urlErr || null,
+			};
 		})()`, &urlNav),
 	)
+	_ = chromedp.Run(ctx, chromedp.Evaluate(`(() => {
+		if (window.__urlRealFetch) window.fetch = window.__urlRealFetch;
+		disconnectSSE();
+		return true;
+	})()`, nil))
 	urlOK := err == nil &&
 		urlNav["current"] == "chan-url" &&
 		urlNav["selected"] == "2" &&
