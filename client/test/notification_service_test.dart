@@ -12,6 +12,8 @@ class _FakeLinuxNotificationsPlugin
   final NotificationAppLaunchDetails? launchDetails;
   LinuxInitializationSettings? initializationSettings;
   final List<LinuxNotificationDetails?> shown = [];
+  final List<({int id, String? title, String? body, String? payload})>
+  calls = [];
   final List<int> cancelled = [];
 
   @override
@@ -36,6 +38,7 @@ class _FakeLinuxNotificationsPlugin
     String? payload,
   }) async {
     shown.add(notificationDetails);
+    calls.add((id: id, title: title, body: body, payload: payload));
   }
 
   @override
@@ -44,8 +47,8 @@ class _FakeLinuxNotificationsPlugin
   }
 }
 
-Message _message(String content) => Message(
-  id: 'm1',
+Message _message(String content, {String id = 'm1'}) => Message(
+  id: id,
   channelId: 'c1',
   username: 'bot',
   avatar: '',
@@ -112,7 +115,7 @@ void main() {
       await notifier.showMessage(
         channelId: 'c1',
         channelName: 'general',
-        message: _message('second'),
+        message: _message('second', id: 'm2'),
       );
 
       expect(fake.initializationSettings?.defaultActionName, 'Open');
@@ -132,5 +135,157 @@ void main() {
     final long = List.filled(250, 'a').join();
     expect(normalizeNotificationBody(long).length, 201);
     expect(normalizeNotificationBody(long).endsWith('…'), isTrue);
+  });
+
+  test('notification payload parser handles new and legacy forms', () {
+    expect(
+      parseNotificationPayload('c1'),
+      const NotificationTarget(channelId: 'c1'),
+    );
+    expect(
+      parseNotificationPayload('c=c1&m=m2'),
+      const NotificationTarget(channelId: 'c1', messageId: 'm2'),
+    );
+    expect(
+      parseNotificationPayload('/?c=c1&m=m2'),
+      const NotificationTarget(channelId: 'c1', messageId: 'm2'),
+    );
+    expect(
+      parseNotificationPayload('{"channel_id":"c1","message_id":"m2"}'),
+      const NotificationTarget(channelId: 'c1', messageId: 'm2'),
+    );
+    expect(parseNotificationPayload('   '), isNull);
+    expect(
+      encodeNotificationPayload('c1'),
+      'c1',
+    );
+    expect(
+      parseNotificationPayload(encodeNotificationPayload('c1', messageId: 'm2')),
+      const NotificationTarget(channelId: 'c1', messageId: 'm2'),
+    );
+  });
+
+  test('message notificationBody summarizes embeds, fields and attachments', () {
+    final embedMessage = Message.fromJson({
+      'id': 'm1',
+      'channel_id': 'c1',
+      'username': 'bot',
+      'content': '',
+      'embeds':
+          '[{"author":{"name":"ops"},"title":"Alert","description":"disk full"}]',
+      'created_at': 0,
+    });
+    expect(embedMessage.notificationBody, 'ops\nAlert\ndisk full');
+
+    final fieldsMessage = Message.fromJson({
+      'id': 'm2',
+      'channel_id': 'c1',
+      'username': 'bot',
+      'content': '',
+      'embeds':
+          '[{"fields":[{"name":"host","value":"srv1"},{"name":"disk","value":"92%"}]}]',
+      'created_at': 0,
+    });
+    expect(fieldsMessage.notificationBody, 'host: srv1\ndisk: 92%');
+
+    final attachmentMessage = Message.fromJson({
+      'id': 'm3',
+      'channel_id': 'c1',
+      'username': 'bot',
+      'content': '',
+      'attachments': [
+        {'id': '1', 'filename': 'pixel.png'},
+      ],
+      'created_at': 0,
+    });
+    expect(attachmentMessage.notificationBody, 'Image attachment: pixel.png');
+
+    final empty = Message.fromJson({
+      'id': 'm4',
+      'channel_id': 'c1',
+      'username': 'bot',
+      'content': '',
+      'created_at': 0,
+    });
+    expect(normalizeNotificationBody(empty.notificationBody), '(本文なし)');
+  });
+
+  test('FlutterLocalNotifier shows title, body and payload with message id',
+      () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final fake = _FakeLinuxNotificationsPlugin(
+      const NotificationAppLaunchDetails(false),
+    );
+    FlutterLocalNotificationsPlatform.instance = fake;
+    final notifier = FlutterLocalNotifier(
+      plugin: FlutterLocalNotificationsPlugin(),
+    );
+    await notifier.initialize();
+    final message = Message(
+      id: 'm9',
+      channelId: 'c1',
+      username: 'grafana',
+      avatar: '',
+      content: 'disk full',
+      embeds: const [],
+      components: const [],
+      createdAt: 0,
+      editedAt: 0,
+    );
+    await notifier.showMessage(
+      channelId: 'c1',
+      channelName: 'alerts',
+      message: message,
+    );
+    expect(fake.calls, hasLength(1));
+    expect(fake.calls.single.title, '#alerts · grafana');
+    expect(fake.calls.single.body, 'disk full');
+    expect(
+      parseNotificationPayload(fake.calls.single.payload!),
+      const NotificationTarget(channelId: 'c1', messageId: 'm9'),
+    );
+  });
+
+  test('dedupe prefers message id and falls back to body', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final fake = _FakeLinuxNotificationsPlugin(
+      const NotificationAppLaunchDetails(false),
+    );
+    FlutterLocalNotificationsPlatform.instance = fake;
+    final notifier = FlutterLocalNotifier(
+      plugin: FlutterLocalNotificationsPlugin(),
+    );
+    await notifier.initialize();
+
+    await notifier.showPush(
+      channelId: 'c1',
+      title: 't',
+      body: 'same body',
+      messageId: 'm1',
+    );
+    await notifier.showPush(
+      channelId: 'c1',
+      title: 't',
+      body: 'different body',
+      messageId: 'm1',
+    );
+    expect(fake.calls, hasLength(1));
+
+    await notifier.showPush(
+      channelId: 'c1',
+      title: 't',
+      body: 'same body',
+      messageId: 'm2',
+    );
+    expect(fake.calls, hasLength(2));
+
+    // id が無い経路は本文で重複判定する。
+    await notifier.showPush(channelId: 'c2', title: 't', body: 'legacy');
+    await notifier.showPush(channelId: 'c2', title: 't', body: 'legacy');
+    expect(fake.calls, hasLength(3));
   });
 }

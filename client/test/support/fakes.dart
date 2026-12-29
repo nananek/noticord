@@ -68,6 +68,12 @@ class FakeBrowser implements ExternalBrowser {
 }
 
 class FakeNotifier implements LocalNotifier {
+  FakeNotifier() {
+    taps.stream.listen((channelId) {
+      _targetTaps.add(NotificationTarget(channelId: channelId));
+    });
+  }
+
   int initializeCalls = 0;
   final List<({String channelId, String channelName, Message message})> shown = [];
   final List<String> cancelledChannels = [];
@@ -91,28 +97,61 @@ class FakeNotifier implements LocalNotifier {
     cancelledChannels.add(channelId);
   }
 
-  final List<({String channelId, String title, String body})> shownPush = [];
+  final List<({String channelId, String title, String body, String? messageId})>
+  shownPush = [];
 
   @override
   Future<void> showPush({
     required String channelId,
     required String title,
     required String body,
+    String? messageId,
   }) async {
-    shownPush.add((channelId: channelId, title: title, body: body));
+    shownPush.add((
+      channelId: channelId,
+      title: title,
+      body: body,
+      messageId: messageId,
+    ));
   }
 
   final StreamController<String> taps = StreamController<String>.broadcast();
+  final StreamController<NotificationTarget> _targetTaps =
+      StreamController<NotificationTarget>.broadcast();
   String? launchChannelId;
+  NotificationTarget? launchTarget;
 
   @override
   Stream<String> get channelTaps => taps.stream;
 
   @override
+  Stream<NotificationTarget> get notificationTaps => _targetTaps.stream;
+
+  void emitTapTarget(NotificationTarget target) => _targetTaps.add(target);
+
+  @override
   Future<String?> takeLaunchChannelId() async {
+    final target = launchTarget;
+    if (target != null) {
+      launchTarget = null;
+      return target.channelId;
+    }
     final id = launchChannelId;
     launchChannelId = null;
     return id;
+  }
+
+  @override
+  Future<NotificationTarget?> takeLaunchTarget() async {
+    final target = launchTarget;
+    if (target != null) {
+      launchTarget = null;
+      return target;
+    }
+    final id = launchChannelId;
+    launchChannelId = null;
+    if (id == null) return null;
+    return NotificationTarget(channelId: id);
   }
 }
 

@@ -18,7 +18,8 @@ String? _nonEmptyString(Object? value) {
 }
 
 /// Extracts the channel id from an FCM data payload. The server sends
-/// `channel_id` plus `url: /?c=<channelId>`, the same shape as Web Push.
+/// `channel_id` plus `url: /?c=<channelId>&m=<messageId>`, the same shape as
+/// Web Push.
 String? fcmChannelIdFromData(Map<String, dynamic> data) {
   final explicit = _nonEmptyString(data['channel_id']);
   if (explicit != null) return explicit;
@@ -26,6 +27,28 @@ String? fcmChannelIdFromData(Map<String, dynamic> data) {
   if (url == null) return null;
   final channelId = Uri.tryParse(url)?.queryParameters['c'];
   return (channelId == null || channelId.isEmpty) ? null : channelId;
+}
+
+/// Extracts the message id from an FCM data payload (`message_id` or the
+/// `m` query parameter of `url`).
+String? fcmMessageIdFromData(Map<String, dynamic> data) {
+  final explicit =
+      _nonEmptyString(data['message_id']) ??
+      _nonEmptyString(data['messageId']);
+  if (explicit != null) return explicit;
+  final url = _nonEmptyString(data['url']);
+  if (url == null) return null;
+  final messageId = Uri.tryParse(url)?.queryParameters['m'];
+  return (messageId == null || messageId.isEmpty) ? null : messageId;
+}
+
+NotificationTarget? fcmNotificationTargetFromData(Map<String, dynamic> data) {
+  final channelId = fcmChannelIdFromData(data);
+  if (channelId == null) return null;
+  return NotificationTarget(
+    channelId: channelId,
+    messageId: fcmMessageIdFromData(data),
+  );
 }
 
 bool _backgroundHandlerRegistered = false;
@@ -96,6 +119,7 @@ Future<void> noticordFcmBackgroundHandler(RemoteMessage message) async {
     title: title,
     body: body,
     sound: sound,
+    messageId: fcmMessageIdFromData(data),
   );
 }
 
@@ -149,19 +173,35 @@ class FcmService extends ChangeNotifier {
   StreamSubscription<String>? _tokenSub;
   StreamSubscription<RemoteMessage>? _messageSub;
   StreamSubscription<RemoteMessage>? _openedSub;
-  final StreamController<String> _taps = StreamController<String>.broadcast();
+  final StreamController<NotificationTarget> _targetTaps =
+      StreamController<NotificationTarget>.broadcast();
   String? _launchChannelId;
+  String? _launchMessageId;
   bool _disposed = false;
 
   /// Channel ids from FCM notifications the user tapped.
-  Stream<String> get channelTaps => _taps.stream;
+  Stream<String> get channelTaps =>
+      _targetTaps.stream.map((target) => target.channelId);
+
+  /// Channel/message targets from FCM notifications the user tapped.
+  Stream<NotificationTarget> get notificationTaps => _targetTaps.stream;
 
   /// Returns the channel id of the FCM notification that launched the
   /// app, consuming it. Null when the app was not launched from one.
   Future<String?> takeLaunchChannelId() async {
-    final id = _launchChannelId;
+    final target = await takeLaunchTarget();
+    return target?.channelId;
+  }
+
+  /// Returns the channel/message target of the FCM notification that launched
+  /// the app, consuming it.
+  Future<NotificationTarget?> takeLaunchTarget() async {
+    final channelId = _launchChannelId;
+    final messageId = _launchMessageId;
     _launchChannelId = null;
-    return id;
+    _launchMessageId = null;
+    if (channelId == null) return null;
+    return NotificationTarget(channelId: channelId, messageId: messageId);
   }
 
   Future<void> start(ApiClient api) async {
@@ -200,7 +240,9 @@ class FcmService extends ChangeNotifier {
       final initial = await messaging.getInitialMessage();
       if (!identical(_api, api)) return;
       if (initial != null) {
-        _launchChannelId = fcmChannelIdFromData(initial.data);
+        final target = fcmNotificationTargetFromData(initial.data);
+        _launchChannelId = target?.channelId;
+        _launchMessageId = target?.messageId;
       }
     } catch (_) {
       if (!identical(_api, api)) return;
@@ -375,13 +417,14 @@ class FcmService extends ChangeNotifier {
             _nonEmptyString(data['body']) ??
             _nonEmptyString(message.notification?.body) ??
             '',
+        messageId: fcmMessageIdFromData(data),
       ),
     );
   }
 
   void _onOpened(RemoteMessage message) {
-    final channelId = fcmChannelIdFromData(message.data);
-    if (channelId != null) _taps.add(channelId);
+    final target = fcmNotificationTargetFromData(message.data);
+    if (target != null) _targetTaps.add(target);
   }
 
   void _updateRegistration(
@@ -425,7 +468,7 @@ class FcmService extends ChangeNotifier {
     _tokenSub?.cancel();
     _messageSub?.cancel();
     _openedSub?.cancel();
-    _taps.close();
+    _targetTaps.close();
     super.dispose();
   }
 }

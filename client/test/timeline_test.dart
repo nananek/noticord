@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:noticord_client/src/api/api_client.dart';
 import 'package:noticord_client/src/chat/chat_controller.dart';
 import 'package:noticord_client/src/models/models.dart';
+import 'package:noticord_client/src/notifications/notification_service.dart';
 import 'package:noticord_client/src/realtime/sse.dart';
 import 'package:noticord_client/src/theme.dart';
 import 'package:noticord_client/src/ui/embed_card.dart';
@@ -229,5 +230,128 @@ void main() {
     final avatarLeft = tester.getTopLeft(find.byType(CircleAvatar)).dx;
     final embedLeft = tester.getTopLeft(find.byType(EmbedCard)).dx;
     expect(embedLeft - avatarLeft, greaterThanOrEqualTo(56));
+  });
+
+  testWidgets('notification launch opens target message detail on narrow screen', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final mock = RecordingMockClient((request) async {
+      switch (request.url.path) {
+        case '/api/channels':
+          return jsonResponse([
+            channelJson(id: 'c1', name: 'general'),
+            channelJson(id: 'c2', name: 'alerts'),
+          ]);
+        case '/api/groups':
+          return jsonResponse([]);
+        case '/api/channels/c2/messages':
+          return jsonResponse([
+            messageJson(id: 1, channelId: 'c2', content: 'older', createdAt: 100),
+            messageJson(id: 2, channelId: 'c2', content: 'target body', createdAt: 200),
+          ]);
+        default:
+          return jsonResponse({'error': 'not found'}, status: 404);
+      }
+    });
+    final notifier = FakeNotifier()
+      ..launchTarget = const NotificationTarget(channelId: 'c2', messageId: '2');
+    final chat = ChatController(
+      api: ApiClient(
+        baseUrl: 'https://noticord.example',
+        token: 't',
+        httpClient: mock.client,
+      ),
+      notifications: notifier,
+    );
+    addTearDown(chat.dispose);
+    await chat.start();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildNoticordTheme(),
+        home: Scaffold(
+          body: Timeline(
+            chat: chat,
+            onInteract: (_, _, _) async {},
+            onOpenUrl: (_) async {},
+            wide: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(chat.selected?.id, 'c2');
+    expect(chat.selectedMessageId, '2');
+    expect(find.byType(MessageDetailPage), findsOneWidget);
+    expect(find.text('target body'), findsWidgets);
+  });
+
+  testWidgets('notification tap opens target message detail while running', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final mock = RecordingMockClient((request) async {
+      switch (request.url.path) {
+        case '/api/channels':
+          return jsonResponse([
+            channelJson(id: 'c1', name: 'general'),
+            channelJson(id: 'c2', name: 'alerts'),
+          ]);
+        case '/api/groups':
+          return jsonResponse([]);
+        case '/api/channels/c1/messages':
+          return jsonResponse([messageJson(id: 10, content: 'home')]);
+        case '/api/channels/c2/messages':
+          return jsonResponse([
+            messageJson(id: 2, channelId: 'c2', content: 'tap target'),
+          ]);
+        default:
+          return jsonResponse({'error': 'not found'}, status: 404);
+      }
+    });
+    final notifier = FakeNotifier();
+    final chat = ChatController(
+      api: ApiClient(
+        baseUrl: 'https://noticord.example',
+        token: 't',
+        httpClient: mock.client,
+      ),
+      notifications: notifier,
+    );
+    addTearDown(chat.dispose);
+    await chat.start();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildNoticordTheme(),
+        home: Scaffold(
+          body: Timeline(
+            chat: chat,
+            onInteract: (_, _, _) async {},
+            onOpenUrl: (_) async {},
+            wide: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    notifier.emitTapTarget(
+      const NotificationTarget(channelId: 'c2', messageId: '2'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(chat.selected?.id, 'c2');
+    expect(chat.selectedMessageId, '2');
+    expect(find.byType(MessageDetailPage), findsOneWidget);
+    expect(find.text('tap target'), findsWidgets);
   });
 }

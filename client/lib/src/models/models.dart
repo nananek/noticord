@@ -330,12 +330,20 @@ class Message {
     required this.components,
     required this.createdAt,
     required this.editedAt,
+    this.attachmentNames = const [],
     this.readAt = 0,
     this.awaiting = false,
     this.unread = false,
   });
 
   factory Message.fromJson(Map<String, dynamic> json) {
+    final attachmentNames = <String>[];
+    for (final item in _asList(json['attachments'])) {
+      if (item is Map) {
+        final name = _asString(_asMap(item)['filename']).trim();
+        if (name.isNotEmpty) attachmentNames.add(name);
+      }
+    }
     return Message(
       id: _asString(json['id']),
       channelId: _asString(json['channel_id']),
@@ -346,6 +354,7 @@ class Message {
       components: ComponentRow.listFromJson(json['components']),
       createdAt: _asInt(json['created_at']),
       editedAt: _asInt(json['edited_at']),
+      attachmentNames: attachmentNames,
       readAt: _asInt(json['read_at']),
       awaiting: _asBool(json['awaiting']),
       unread: _asBool(json['unread']),
@@ -359,6 +368,7 @@ class Message {
   final String content;
   final List<Embed> embeds;
   final List<ComponentRow> components;
+  final List<String> attachmentNames;
   final int createdAt;
   final int editedAt;
   final int readAt;
@@ -374,6 +384,7 @@ class Message {
       content: content,
       embeds: embeds,
       components: components,
+      attachmentNames: attachmentNames,
       createdAt: createdAt,
       editedAt: editedAt,
       readAt: readAt ?? this.readAt,
@@ -391,12 +402,30 @@ class Message {
   String get notificationBody {
     final text = content.trim();
     if (text.isNotEmpty) return text;
-    final parts = <String>[];
     for (final embed in embeds) {
-      if (embed.title.isNotEmpty) parts.add(embed.title);
-      if (embed.description.isNotEmpty) parts.add(embed.description);
+      final parts = <String>[];
+      if (embed.authorName.trim().isNotEmpty) {
+        parts.add(embed.authorName.trim());
+      }
+      if (embed.title.trim().isNotEmpty) parts.add(embed.title.trim());
+      if (embed.description.trim().isNotEmpty) {
+        parts.add(embed.description.trim());
+      }
+      if (parts.isEmpty) {
+        for (final field in embed.fields) {
+          final name = field.name.trim();
+          final value = field.value.trim();
+          if (name.isNotEmpty || value.isNotEmpty) {
+            parts.add('$name: $value');
+          }
+        }
+      }
+      if (parts.isNotEmpty) return parts.join('\n');
     }
-    return parts.join('\n');
+    if (attachmentNames.isNotEmpty) {
+      return 'Image attachment: ${attachmentNames.join(', ')}';
+    }
+    return '';
   }
 }
 

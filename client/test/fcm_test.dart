@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:noticord_client/src/api/api_client.dart';
 import 'package:noticord_client/src/notifications/fcm_service.dart';
+import 'package:noticord_client/src/notifications/notification_service.dart';
 
 import 'support/fakes.dart';
 
@@ -27,6 +28,31 @@ void main() {
       expect(fcmChannelIdFromData({'url': '/?x=1'}), isNull);
       expect(fcmChannelIdFromData({'url': '/?c='}), isNull);
       expect(fcmChannelIdFromData({'url': 42}), isNull);
+    });
+
+    test('extracts message id from message_id or url parameter', () {
+      expect(fcmMessageIdFromData({'message_id': 'm1'}), 'm1');
+      expect(
+        fcmMessageIdFromData({'url': '/?c=chan1&m=m2'}),
+        'm2',
+      );
+      expect(
+        fcmMessageIdFromData({'message_id': 'm1', 'url': '/?c=c&m=other'}),
+        'm1',
+      );
+      expect(fcmMessageIdFromData({'url': '/?c=chan1'}), isNull);
+      expect(fcmMessageIdFromData({}), isNull);
+      expect(
+        fcmNotificationTargetFromData({
+          'channel_id': 'chan1',
+          'message_id': 'm1',
+        }),
+        const NotificationTarget(channelId: 'chan1', messageId: 'm1'),
+      );
+      expect(
+        fcmNotificationTargetFromData({'url': '/?c=chan1'}),
+        const NotificationTarget(channelId: 'chan1'),
+      );
     });
   });
 
