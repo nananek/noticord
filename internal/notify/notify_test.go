@@ -133,6 +133,40 @@ func TestFanoutFCMLegacyTokenKeepsNotificationPayload(t *testing.T) {
 	}
 }
 
+func TestFanoutFCMLegacyTokenCarriesMessageData(t *testing.T) {
+	d := newNotifyTestDB(t)
+	registerNotifyFCMDevice(t, d, "device-1", "legacy-token", false)
+	sender, cap := newNotifyTestFCM(t, nil)
+	Sender{DB: d, FCM: sender}.Send(push.Notification{
+		Title:     "#alerts · bot",
+		Body:      "disk full",
+		URL:       "/?c=c1&m=m42",
+		Tag:       "noticord-c1",
+		ChannelID: "c1",
+		MessageID: "m42",
+	})
+	sends := cap.all()
+	if len(sends) != 1 {
+		t.Fatalf("sends = %d, want 1", len(sends))
+	}
+	got := sends[0].Message
+	if got.Notification["title"] != "#alerts · bot" || got.Notification["body"] != "disk full" {
+		t.Fatalf("legacy notification = %#v", got.Notification)
+	}
+	for key, want := range map[string]string{
+		"title":      "#alerts · bot",
+		"body":       "disk full",
+		"url":        "/?c=c1&m=m42",
+		"tag":        "noticord-c1",
+		"channel_id": "c1",
+		"message_id": "m42",
+	} {
+		if got.Data[key] != want {
+			t.Errorf("legacy data[%s] = %q, want %q (%#v)", key, got.Data[key], want, got.Data)
+		}
+	}
+}
+
 func TestReadDuringInFlightFCMSendDismissesNotification(t *testing.T) {
 	d := newNotifyTestDB(t)
 	registerNotifyFCMDevice(t, d, "device-1", "fcm-token-1", true)

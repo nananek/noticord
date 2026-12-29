@@ -27,7 +27,7 @@ String mailboxPreviewText(Message message) {
 
 /// Mailbox-style message list with the message body below it on wide
 /// screens, or a navigable list/detail pair on narrow screens.
-class Timeline extends StatelessWidget {
+class Timeline extends StatefulWidget {
   const Timeline({
     super.key,
     required this.chat,
@@ -40,6 +40,25 @@ class Timeline extends StatelessWidget {
   final InteractCallback onInteract;
   final OpenUrlCallback onOpenUrl;
   final bool? wide;
+
+  @override
+  State<Timeline> createState() => _TimelineState();
+}
+
+class _TimelineState extends State<Timeline> {
+  int _handledDetailRevision = 0;
+
+  ChatController get chat => widget.chat;
+  InteractCallback get onInteract => widget.onInteract;
+  OpenUrlCallback get onOpenUrl => widget.onOpenUrl;
+
+  @override
+  void didUpdateWidget(covariant Timeline oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.chat, widget.chat)) {
+      _handledDetailRevision = 0;
+    }
+  }
 
   void _openDetail(BuildContext context, Message message) {
     unawaited(chat.selectMessage(message.id));
@@ -54,6 +73,28 @@ class Timeline extends StatelessWidget {
     );
   }
 
+  void _scheduleNotificationDetail(BuildContext context, bool isWide) {
+    final revision = chat.detailOpenRevision;
+    if (revision == _handledDetailRevision) return;
+    _handledDetailRevision = revision;
+    if (isWide || chat.selectedMessage == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final stillWide =
+          widget.wide ?? MediaQuery.sizeOf(context).width >= 760;
+      if (stillWide || widget.chat.selectedMessage == null) return;
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => MessageDetailPage(
+            chat: widget.chat,
+            onInteract: widget.onInteract,
+            onOpenUrl: widget.onOpenUrl,
+          ),
+        ),
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -63,6 +104,8 @@ class Timeline extends StatelessWidget {
   }
 
   Widget _buildContent(BuildContext context) {
+    final isWide = widget.wide ?? MediaQuery.sizeOf(context).width >= 760;
+    _scheduleNotificationDetail(context, isWide);
     if (chat.selected == null) {
       return Center(
         child: Padding(
@@ -79,7 +122,6 @@ class Timeline extends StatelessWidget {
         child: CircularProgressIndicator(color: NoticordColors.accent),
       );
     }
-    final isWide = wide ?? MediaQuery.sizeOf(context).width >= 760;
     final error = chat.loadMessageError == null
         ? const SizedBox.shrink()
         : Container(

@@ -1843,7 +1843,7 @@ async function testPush() {
 }
 
 // ---- チャンネル ----
-async function loadChannels(selectId) {
+async function loadChannels(selectId, selectMessageId) {
   // チャンネルとグループをまとめて取得(描画はグループ単位)。
   const [chs, grs] = await Promise.all([
     (await api('/api/channels')).json(),
@@ -1857,7 +1857,7 @@ async function loadChannels(selectId) {
   if (!state.channels.find((c) => c.id === target)) {
     target = state.channels.length ? state.channels[0].id : null;
   }
-  if (target) await selectChannel(target);
+  if (target) await selectChannel(target, selectMessageId);
   else renderEmptyMain();
 }
 
@@ -2438,7 +2438,7 @@ function dismissChannelNotifications(channelId) {
   }).catch(() => {});
 }
 
-async function selectChannel(id) {
+async function selectChannel(id, messageId) {
   state.current = id;
   state.selectedId = null;
   state.detailOpen = false;
@@ -2454,11 +2454,22 @@ async function selectChannel(id) {
   // URL に反映(通知クリック動線と同形式)
   const u = new URL(location.href);
   u.searchParams.set('c', id);
+  if (messageId) u.searchParams.set('m', messageId);
+  else u.searchParams.delete('m');
   history.replaceState(null, '', u);
   renderMessageList();
   renderMessageDetail();
   updateMobileView();
   await loadMessages();
+  if (messageId) {
+    if (findMessage(messageId)) {
+      selectMessage(messageId);
+    } else {
+      const fallback = new URL(location.href);
+      fallback.searchParams.delete('m');
+      history.replaceState(null, '', fallback);
+    }
+  }
 }
 
 async function createChannel() {
@@ -3599,9 +3610,9 @@ async function init() {
   if (next) { location.replace(next); return; }
 
   await refreshNotifStatus();
-  // URL の ?c= を初期選択に
-  const c = new URL(location.href).searchParams.get('c');
-  await loadChannels(c || null);
+  // URL の ?c=&m= を初期選択に
+  const params = new URL(location.href).searchParams;
+  await loadChannels(params.get('c') || null, params.get('m') || null);
   connectSSE(); // 開いている画面へのリアルタイム配信を開始
   if (!state.relTimer) state.relTimer = setInterval(tickRelativeTimestamps, 30000); // <t:..:R> を更新し続ける
 }
@@ -3673,7 +3684,7 @@ function wire() {
     navigator.serviceWorker.addEventListener('message', (e) => {
       const data = e.data || {};
       if (data.type === 'navigate' && data.channel) {
-        loadChannels(data.channel);
+        loadChannels(data.channel, data.message || null);
       } else if (data === 'refresh' || data.type === 'refresh') {
         loadMessages();
       }

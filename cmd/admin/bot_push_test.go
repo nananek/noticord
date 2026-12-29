@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -132,6 +134,11 @@ func TestBotMessageCreateSendsFCM(t *testing.T) {
 		t.Fatal(err)
 	}
 	mid, _ := posted["id"].(string)
+	stored, err := db.GetMessageBySnowflake(d, mid)
+	if err != nil || stored == nil {
+		t.Fatalf("stored message: %v", err)
+	}
+	internalID := strconv.FormatInt(stored.ID, 10)
 
 	sends := cap.all()
 	if len(sends) != 1 {
@@ -149,10 +156,11 @@ func TestBotMessageCreateSendsFCM(t *testing.T) {
 		t.Fatalf("data = %#v", got.Data)
 	}
 	if got.Data["type"] != "message" ||
-		got.Data["url"] != "/?c="+ch.ID ||
+		got.Data["url"] != "/?c="+ch.ID+"&m="+internalID ||
 		got.Data["tag"] != "noticord-"+ch.ID ||
-		got.Data["channel_id"] != ch.ID {
-		t.Fatalf("data = %#v", got.Data)
+		got.Data["channel_id"] != ch.ID ||
+		got.Data["message_id"] != internalID {
+		t.Fatalf("data = %#v (message id %s)", got.Data, internalID)
 	}
 
 	// embed だけの投稿も Webhook と同じく embed 要約を本文にする。
@@ -235,7 +243,8 @@ func TestBotMessageFCMWithoutVAPID(t *testing.T) {
 	if len(sends) != 1 || sends[0].Message.Notification != nil || sends[0].Message.Data["body"] != "still notified" {
 		t.Fatalf("fcm sends without VAPID = %#v", sends)
 	}
-	if sends[0].Message.Data["url"] != "/?c="+ch.ID {
-		t.Fatalf("fcm url = %#v", sends[0].Message.Data)
+	if !strings.HasPrefix(sends[0].Message.Data["url"], "/?c="+ch.ID+"&m=") ||
+		sends[0].Message.Data["message_id"] == "" {
+		t.Fatalf("fcm url/message_id = %#v", sends[0].Message.Data)
 	}
 }

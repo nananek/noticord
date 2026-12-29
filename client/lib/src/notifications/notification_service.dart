@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart'
     hide Message;
@@ -38,6 +39,109 @@ String normalizeNotificationBody(String raw) {
   return body;
 }
 
+/// Channel and optional message a notification tap should open.
+class NotificationTarget {
+  const NotificationTarget({required this.channelId, this.messageId});
+
+  final String channelId;
+  final String? messageId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is NotificationTarget &&
+      other.channelId == channelId &&
+      other.messageId == messageId;
+
+  @override
+  int get hashCode => Object.hash(channelId, messageId);
+}
+
+/// Encodes a notification payload. A channel without a message keeps the
+/// legacy plain channel-id form so older app versions still handle it.
+String encodeNotificationPayload(String channelId, {String? messageId}) {
+  final id = messageId?.trim() ?? '';
+  if (id.isEmpty) return channelId;
+  return 'c=${Uri.encodeQueryComponent(channelId)}&m=${Uri.encodeQueryComponent(id)}';
+}
+
+/// Parses both the current `c=...&m=...` payload and legacy plain channel-id
+/// payloads. JSON and URL-shaped values are accepted as well.
+NotificationTarget? parseNotificationPayload(String payload) {
+  final raw = payload.trim();
+  if (raw.isEmpty) return null;
+
+  if (raw.startsWith('{')) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        String pick(List<String> keys) {
+          for (final key in keys) {
+            final value = decoded[key];
+            if (value != null && value.toString().trim().isNotEmpty) {
+              return value.toString().trim();
+            }
+          }
+          return '';
+        }
+
+        final channel = pick(['channel_id', 'channelId', 'channel', 'c']);
+        if (channel.isEmpty) return null;
+        final message = pick(['message_id', 'messageId', 'message', 'm']);
+        return NotificationTarget(
+          channelId: channel,
+          messageId: message.isEmpty ? null : message,
+        );
+      }
+    } catch (_) {
+      // Fall through to the plain payload parsing below.
+    }
+  }
+
+  if (raw.contains('?') || raw.startsWith('c=')) {
+    final uri = raw.contains('?')
+        ? Uri.tryParse(raw)
+        : Uri.tryParse('?$raw');
+    final params = uri?.queryParameters;
+    if (params != null) {
+      var channel = (params['c'] ?? params['channel_id'] ?? '').trim();
+      if (channel.isEmpty && raw.contains('?')) {
+        channel = raw.split('?').first.replaceAll(RegExp(r'^/+'), '').trim();
+      }
+      final message = (params['m'] ?? params['message_id'] ?? '').trim();
+      if (channel.isNotEmpty) {
+        return NotificationTarget(
+          channelId: channel,
+          messageId: message.isEmpty ? null : message,
+        );
+      }
+    }
+  }
+
+  if (raw.contains('://')) return null;
+  for (final separator in ['\n', '|', ':', '#']) {
+    final index = raw.indexOf(separator);
+    if (index > 0 && index < raw.length - 1) {
+      final channel = raw.substring(0, index).trim();
+      final message = raw.substring(index + 1).trim();
+      if (channel.isNotEmpty && message.isNotEmpty) {
+        return NotificationTarget(channelId: channel, messageId: message);
+      }
+    }
+  }
+
+  return NotificationTarget(channelId: raw);
+}
+
+String formatNoticordNotificationTitle({
+  required String channelName,
+  required String username,
+}) {
+  final channel = channelName.trim();
+  final user = username.trim().isEmpty ? 'noticord' : username.trim();
+  if (channel.isEmpty) return user;
+  return '#$channel · $user';
+}
+
 String noticordAndroidChannelIdForSound(bool sound) =>
     sound ? noticordAndroidChannelId : noticordAndroidSilentChannelId;
 
@@ -71,6 +175,7 @@ Future<void> showNoticordNotification({
   required String title,
   required String body,
   required bool sound,
+  String? messageId,
 }) async {
   try {
     await plugin.show(
@@ -78,7 +183,7 @@ Future<void> showNoticordNotification({
       title: title,
       body: body,
       notificationDetails: noticordNotificationDetails(sound: sound),
-      payload: channelId,
+      payload: encodeNotificationPayload(channelId, messageId: messageId),
     );
   } catch (_) {
     // Ignore platform notification failures.
@@ -114,6 +219,7 @@ abstract class LocalNotifier {
     required String channelId,
     required String title,
     required String body,
+    String? messageId,
   });
 
   /// Dismisses every notification shown for the channel, e.g. once the
@@ -124,9 +230,23 @@ abstract class LocalNotifier {
   /// running.
   Stream<String> get channelTaps;
 
+  /// Channel/message targets from notifications the user tapped while the
+  /// app was running. Defaults to mapping legacy channel-only taps.
+  Stream<NotificationTarget> get notificationTaps =>
+      channelTaps.map((channelId) => NotificationTarget(channelId: channelId));
+
   /// Returns the channel id of the notification that launched the app,
   /// consuming it. Null when the app was not launched from a notification.
   Future<String?> takeLaunchChannelId();
+
+  /// Returns the channel/message target that launched the app. Consumes the
+  /// same pending launch as [takeLaunchChannelId].
+  Future<NotificationTarget?> takeLaunchTarget() async {
+    final channelId = await takeLaunchChannelId();
+    return channelId == null
+        ? null
+        : NotificationTarget(channelId: channelId);
+  }
 }
 
 class FlutterLocalNotifier implements LocalNotifier {
@@ -151,17 +271,29 @@ class FlutterLocalNotifier implements LocalNotifier {
   bool get _soundEnabled => isSoundEnabled?.call() ?? true;
   bool _initialized = false;
   final Map<String, DateTime> _recentShows = {};
-  final StreamController<String> _taps = StreamController<String>.broadcast();
-  String? _launchChannelId;
+  final StreamController<NotificationTarget> _targetTaps =
+      StreamController<NotificationTarget>.broadcast();
+  String? _launchPayload;
 
   @override
-  Stream<String> get channelTaps => _taps.stream;
+  Stream<String> get channelTaps =>
+      _targetTaps.stream.map((target) => target.channelId);
+
+  @override
+  Stream<NotificationTarget> get notificationTaps => _targetTaps.stream;
 
   @override
   Future<String?> takeLaunchChannelId() async {
-    final id = _launchChannelId;
-    _launchChannelId = null;
-    return id;
+    final target = await takeLaunchTarget();
+    return target?.channelId;
+  }
+
+  @override
+  Future<NotificationTarget?> takeLaunchTarget() async {
+    final payload = _launchPayload;
+    _launchPayload = null;
+    if (payload == null) return null;
+    return parseNotificationPayload(payload);
   }
 
   @override
@@ -173,7 +305,8 @@ class FlutterLocalNotifier implements LocalNotifier {
         onDidReceiveNotificationResponse: (response) {
           final payload = response.payload;
           if (payload != null && payload.isNotEmpty) {
-            _taps.add(payload);
+            final target = parseNotificationPayload(payload);
+            if (target != null) _targetTaps.add(target);
           }
         },
       );
@@ -182,7 +315,7 @@ class FlutterLocalNotifier implements LocalNotifier {
       if (launch?.didNotificationLaunchApp ?? false) {
         final payload = launch?.notificationResponse?.payload;
         if (payload != null && payload.isNotEmpty) {
-          _launchChannelId = payload;
+          _launchPayload = payload;
         }
       }
       await _plugin
@@ -195,15 +328,17 @@ class FlutterLocalNotifier implements LocalNotifier {
     }
   }
 
-  /// Records a shown notification and reports whether the same
-  /// channel/body was already shown moments ago (SSE and FCM deliver
-  /// the same message twice while both are connected).
-  bool _isDuplicate(String channelId, String body) {
+  /// Records a shown notification and reports whether the same message was
+  /// already shown moments ago (SSE and FCM deliver the same message twice
+  /// while both are connected). Message id is authoritative when available;
+  /// otherwise fall back to channel + body.
+  bool _isDuplicate(String channelId, String body, {String? messageId}) {
     final now = DateTime.now();
     _recentShows.removeWhere(
       (_, shownAt) => now.difference(shownAt) > const Duration(seconds: 30),
     );
-    final key = '$channelId\n$body';
+    final id = messageId?.trim() ?? '';
+    final key = id.isNotEmpty ? 'message:$id' : '$channelId\n$body';
     if (_recentShows.containsKey(key)) return true;
     _recentShows[key] = now;
     return false;
@@ -219,8 +354,16 @@ class FlutterLocalNotifier implements LocalNotifier {
     if (!_initialized) await initialize();
     if (!_initialized) return;
     final body = normalizeNotificationBody(message.notificationBody);
-    if (_isDuplicate(channelId, body)) return;
-    await _show(channelId: channelId, title: '#$channelName', body: body);
+    if (_isDuplicate(channelId, body, messageId: message.id)) return;
+    await _show(
+      channelId: channelId,
+      title: formatNoticordNotificationTitle(
+        channelName: channelName,
+        username: message.username,
+      ),
+      body: body,
+      messageId: message.id,
+    );
   }
 
   @override
@@ -228,19 +371,26 @@ class FlutterLocalNotifier implements LocalNotifier {
     required String channelId,
     required String title,
     required String body,
+    String? messageId,
   }) async {
     if (!_enabled) return;
     if (!_initialized) await initialize();
     if (!_initialized) return;
     final normalized = normalizeNotificationBody(body);
-    if (_isDuplicate(channelId, normalized)) return;
-    await _show(channelId: channelId, title: title, body: normalized);
+    if (_isDuplicate(channelId, normalized, messageId: messageId)) return;
+    await _show(
+      channelId: channelId,
+      title: title,
+      body: normalized,
+      messageId: messageId,
+    );
   }
 
   Future<void> _show({
     required String channelId,
     required String title,
     required String body,
+    String? messageId,
   }) {
     return showNoticordNotification(
       plugin: _plugin,
@@ -248,6 +398,7 @@ class FlutterLocalNotifier implements LocalNotifier {
       title: title,
       body: body,
       sound: _soundEnabled,
+      messageId: messageId,
     );
   }
 

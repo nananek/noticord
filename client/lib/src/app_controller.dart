@@ -42,7 +42,7 @@ class AppController extends ChangeNotifier {
   String pendingBaseUrl = '';
 
   bool _disposed = false;
-  StreamSubscription<String>? _fcmTapSub;
+  StreamSubscription<NotificationTarget>? _fcmTapSub;
   bool _handlingUnauthorized = false;
   bool _handlingUri = false;
   Future<void>? _initializeFuture;
@@ -163,20 +163,26 @@ class AppController extends ChangeNotifier {
     await service.start(api);
     if (_disposed || chat != controller) return;
     _fcmTapSub?.cancel();
-    _fcmTapSub = service.channelTaps.listen((channelId) {
+    _fcmTapSub = service.notificationTaps.listen((target) {
       if (_disposed || chat != controller) return;
       // Refresh first so a channel created while the app was in the
       // background is present before it is opened.
       unawaited(
         controller.resumeEvents().then((_) async {
           if (_disposed || chat != controller) return;
-          await controller.openChannel(channelId);
+          await controller.openChannel(
+            target.channelId,
+            messageId: target.messageId,
+          );
         }),
       );
     });
-    final launchId = await service.takeLaunchChannelId();
-    if (launchId != null && !_disposed && chat == controller) {
-      await controller.openChannel(launchId);
+    final launchTarget = await service.takeLaunchTarget();
+    if (launchTarget != null && !_disposed && chat == controller) {
+      await controller.openChannel(
+        launchTarget.channelId,
+        messageId: launchTarget.messageId,
+      );
     }
   }
 

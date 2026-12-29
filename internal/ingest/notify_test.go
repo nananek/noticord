@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -128,10 +129,16 @@ func TestWebhookFCMDeliveredWithoutVAPID(t *testing.T) {
 	if got.Data["title"] != "#alerts · grafana" || got.Data["body"] != "hello fcm" {
 		t.Fatalf("data title/body = %#v", got.Data)
 	}
+	msgs, err := db.ListMessagesByChannel(d, tok.ChannelID, 10)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("messages = %#v err=%v", msgs, err)
+	}
+	wantMessageID := strconv.FormatInt(msgs[0].ID, 10)
 	if got.Data["type"] != "message" ||
-		got.Data["url"] != "/?c="+tok.ChannelID ||
+		got.Data["url"] != "/?c="+tok.ChannelID+"&m="+wantMessageID ||
 		got.Data["tag"] != "noticord-"+tok.ChannelID ||
-		got.Data["channel_id"] != tok.ChannelID {
+		got.Data["channel_id"] != tok.ChannelID ||
+		got.Data["message_id"] != wantMessageID {
 		t.Fatalf("data = %#v", got.Data)
 	}
 	active, err := db.ListActiveNotificationTokens(d, tok.ChannelID)
@@ -203,5 +210,37 @@ func TestWebhookReadAfterPublishDismissesNotification(t *testing.T) {
 	active, err := db.ListActiveNotificationTokens(d, tok.ChannelID)
 	if err != nil || len(active) != 0 {
 		t.Fatalf("active notifications = %+v err=%v", active, err)
+	}
+}
+
+func TestWebhookLiteralEmptyBodyIsNotOverwrittenByAttachment(t *testing.T) {
+	_, tok, d := setupWithDB(t)
+	registerIngestFCMToken(t, d, "device-1", "fcm-token-1")
+	sender, cap := newIngestFCMSender(t)
+	mux := http.NewServeMux()
+	(&Handler{DB: d, FCM: sender}).Routes(mux)
+
+	payload := map[string]any{
+		"content":     "(空のメッセージ)",
+		"attachments": []map[string]any{{"id": 0, "filename": "pixel.png"}},
+	}
+	req := multipartImageRequest(t, http.MethodPost,
+		"http://example.test/api/webhooks/"+tok.ID+"/"+tok.Token,
+		payload,
+		[]struct {
+			Index, Name, ContentType string
+			Data                     []byte
+		}{{"0", "pixel.png", "image/png", png}})
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("webhook: got %d body=%s", rec.Code, rec.Body.String())
+	}
+	sends := cap.all()
+	if len(sends) != 1 {
+		t.Fatalf("fcm sends = %d, want 1", len(sends))
+	}
+	if got := sends[0].Message.Data["body"]; got != "(空のメッセージ)" {
+		t.Fatalf("body = %q, want literal message body", got)
 	}
 }

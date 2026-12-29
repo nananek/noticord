@@ -38,9 +38,14 @@ class ChatController extends ChangeNotifier {
   bool loadingMessages = false;
   String? loadError;
   String? loadMessageError;
+  int _detailOpenRevision = 0;
+
+  /// Incremented when a notification tap should open the detail page on a
+  /// narrow screen. The timeline watches this and pushes MessageDetailPage.
+  int get detailOpenRevision => _detailOpenRevision;
 
   StreamSubscription<RealtimeEvent>? _eventSub;
-  StreamSubscription<String>? _tapSub;
+  StreamSubscription<NotificationTarget>? _tapSub;
   bool _disposed = false;
   bool _stopped = false;
   bool _started = false;
@@ -105,16 +110,17 @@ class ChatController extends ChangeNotifier {
 
   /// Loads channels/groups, opens the first channel and starts SSE updates.
   /// When the app was launched by tapping a notification, that
-  /// notification's channel is opened instead of the first channel.
+  /// notification's channel (and message, when present) is opened instead of
+  /// the first channel.
   Future<void> start() async {
     await refreshChannels();
     if (_stopped) return;
     _subscribeTaps();
-    final launchId = await notifications?.takeLaunchChannelId();
-    if (launchId != null) {
-      final target = _channelById(launchId);
-      if (target != null && target.id != selected?.id) {
-        await selectChannel(target);
+    final launchTarget = await _takeLaunchTarget();
+    if (launchTarget != null) {
+      final target = _channelById(launchTarget.channelId);
+      if (target != null) {
+        await _openNotificationTarget(launchTarget);
         _started = true;
         _suspended = false;
         _subscribeEvents();
@@ -132,13 +138,60 @@ class ChatController extends ChangeNotifier {
     _subscribeEvents();
   }
 
-  /// Opens the channel with [channelId] when it exists. Used for
-  /// notification routes that bypass the SSE notifier (FCM taps).
-  Future<void> openChannel(String channelId) async {
-    final target = _channelById(channelId);
-    if (target != null && target.id != selected?.id) {
-      await selectChannel(target);
+  /// Opens the channel with [channelId] when it exists. When [messageId] is
+  /// given, loads the channel and selects that message (or falls back to just
+  /// opening the channel when the message is no longer in the list).
+  Future<void> openChannel(String channelId, {String? messageId}) async {
+    await _openNotificationTarget(
+      NotificationTarget(channelId: channelId, messageId: messageId),
+    );
+  }
+
+  Future<NotificationTarget?> _takeLaunchTarget() async {
+    final notifier = notifications;
+    if (notifier == null) return null;
+    final target = await notifier.takeLaunchTarget();
+    if (target != null) return target;
+    final legacyId = await notifier.takeLaunchChannelId();
+    return legacyId == null
+        ? null
+        : NotificationTarget(channelId: legacyId);
+  }
+
+  Future<void> _openNotificationTarget(NotificationTarget target) async {
+    final channel = _channelById(target.channelId);
+    if (channel == null) return;
+    if (selected?.id == channel.id) {
+      unawaited(_cancelNotifications(channel.id));
+      unawaited(_dismissChannelNotifications(channel.id));
+      selected = _channelById(channel.id) ?? channel;
+      _notify();
+      await _loadMessages(selected!);
+    } else {
+      await selectChannel(channel);
     }
+    if (_disposed || selected?.id != channel.id) return;
+    final messageId = target.messageId;
+    if (messageId == null || messageId.isEmpty) {
+      if (selectedMessageId != null) {
+        selectedMessageId = null;
+        _notify();
+      }
+      return;
+    }
+    final message = _messageById(messageId);
+    if (message == null) {
+      if (selectedMessageId != null) {
+        selectedMessageId = null;
+        _notify();
+      }
+      return;
+    }
+    await selectMessage(message);
+    if (_disposed || selected?.id != channel.id) return;
+    if (selectedMessageId != message.id) return;
+    _detailOpenRevision++;
+    _notify();
   }
 
   /// Disconnects the realtime stream while the app is in the background.
@@ -170,14 +223,15 @@ class ChatController extends ChangeNotifier {
   void _subscribeTaps() {
     final notifier = notifications;
     if (notifier == null || _tapSub != null) return;
-    _tapSub = notifier.channelTaps.listen((channelId) {
+    _tapSub = notifier.notificationTaps.listen((target) {
       if (_disposed || _stopped) return;
-      if (channelId == 'noticord-test') {
+      if (target.channelId == 'noticord-test') {
         unawaited(resumeEvents());
         return;
       }
-      final target = _channelById(channelId);
-      if (target != null) unawaited(selectChannel(target));
+      if (_channelById(target.channelId) != null) {
+        unawaited(_openNotificationTarget(target));
+      }
     });
   }
 
@@ -564,7 +618,7 @@ class ChatController extends ChangeNotifier {
           unawaited(_dismissChannelNotifications(event.channelId));
         } else {
           _bumpChannelCounts(event.channelId, message);
-          unawaited(_showNotification(channel?.name ?? event.channelId, message));
+          unawaited(_showNotification(channel?.name ?? '', message));
         }
         _notify();
       case RealtimeEventType.read:
