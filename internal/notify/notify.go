@@ -109,6 +109,12 @@ func (s Sender) fanoutFCM(n push.Notification) {
 		}
 	}
 	data := map[string]string{"type": "message"}
+	if n.Title != "" {
+		data["title"] = n.Title
+	}
+	if n.Body != "" {
+		data["body"] = n.Body
+	}
 	if n.URL != "" {
 		data["url"] = n.URL
 	}
@@ -117,6 +123,9 @@ func (s Sender) fanoutFCM(n push.Notification) {
 	}
 	if n.ChannelID != "" {
 		data["channel_id"] = n.ChannelID
+	}
+	if n.MessageID != "" {
+		data["message_id"] = n.MessageID
 	}
 	byToken := make(map[string]db.FCMToken, len(regs))
 	dataOnlyTokens := make([]string, 0, len(regs))

@@ -321,8 +321,20 @@ func (h *Handler) receiveMisskey(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) deliver(w http.ResponseWriter, r *http.Request, t *db.Token, payload discord.Payload, raw string, uploads []uploadedImage) {
 	// 送信者名(embed の要約も含む)と本文を組み立てる。
 	username, body := payload.Notification(firstNonEmpty(t.Name, "noticord"))
-	if strings.TrimSpace(payload.Content) == "" && len(uploads) > 0 {
-		body = attachmentSummary(uploads)
+	if body == discord.EmptyNotificationBody {
+		if len(uploads) > 0 {
+			body = attachmentSummary(uploads)
+		} else if len(payload.Attachments) > 0 {
+			names := make([]string, 0, len(payload.Attachments))
+			for _, a := range payload.Attachments {
+				if a.Filename != "" {
+					names = append(names, a.Filename)
+				}
+			}
+			if len(names) > 0 {
+				body = "Image attachment: " + strings.Join(names, ", ")
+			}
+		}
 	}
 
 	// チャンネル名を解決し、通知タイトルに前置して「どのチャンネルか」を示す。
@@ -397,13 +409,15 @@ func (h *Handler) deliver(w http.ResponseWriter, r *http.Request, t *db.Token, p
 	// チャンネル別通知設定: notify=OFF(ミュート)のチャンネルは Web Push を送らない。
 	// 履歴保存・SSE 配信は済んでいるので、開いている画面には届く。
 	if chNotify {
-		// 通知クリックで該当チャンネルを開けるよう URL にチャンネル ID を載せる。
+		// 通知クリックで該当チャンネルとメッセージを開けるよう URL に ID を載せる。
+		messageID := strconv.FormatInt(msgID, 10)
 		notify.Sender{DB: h.DB, FCM: h.FCM, Debug: h.Debug}.Send(push.Notification{
 			Title:             notifTitle,
 			Body:              body,
-			URL:               "/?c=" + t.ChannelID,
+			URL:               "/?c=" + t.ChannelID + "&m=" + messageID,
 			Tag:               "noticord-" + t.ChannelID,
 			ChannelID:         t.ChannelID,
+			MessageID:         messageID,
 			ReadGeneration:    readGen,
 			ReadGenerationSet: readGenSet,
 		})

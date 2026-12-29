@@ -94,6 +94,9 @@ type Payload struct {
 	Attachments []Attachment `json:"attachments,omitempty"`
 }
 
+// EmptyNotificationBody は本文も embed も添付もないメッセージの通知本文。
+const EmptyNotificationBody = "(空のメッセージ)"
+
 // Notification は OS 通知に表示するタイトルと本文を組み立てる。
 // 通知はプレーンテキストしか出せないため、embed は要約してテキスト化する。
 func (p Payload) Notification(fallbackTitle string) (title, body string) {
@@ -121,8 +124,19 @@ func (p Payload) Notification(fallbackTitle string) (title, body string) {
 		}
 		body = strings.Join(parts, "\n")
 	}
+	if body == "" && len(p.Attachments) > 0 {
+		names := make([]string, 0, len(p.Attachments))
+		for _, a := range p.Attachments {
+			if name := strings.TrimSpace(a.Filename); name != "" {
+				names = append(names, name)
+			}
+		}
+		if len(names) > 0 {
+			body = "Image attachment: " + strings.Join(names, ", ")
+		}
+	}
 	if body == "" {
-		body = "(空のメッセージ)"
+		body = EmptyNotificationBody
 	}
 	return title, body
 }

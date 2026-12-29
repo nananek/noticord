@@ -1030,12 +1030,14 @@ func (s *server) notifyBotMessage(m *db.Message, readGen int64, readGenSet bool)
 	if chName != "" {
 		title = "#" + chName + " · " + username
 	}
+	messageID := strconv.FormatInt(m.ID, 10)
 	notify.Sender{DB: s.db, FCM: s.fcm, Debug: s.cfg.Debug}.Send(push.Notification{
 		Title:             title,
 		Body:              body,
-		URL:               "/?c=" + m.ChannelID,
+		URL:               "/?c=" + m.ChannelID + "&m=" + messageID,
 		Tag:               "noticord-" + m.ChannelID,
 		ChannelID:         m.ChannelID,
+		MessageID:         messageID,
 		ReadGeneration:    readGen,
 		ReadGenerationSet: readGenSet,
 	})

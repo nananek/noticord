@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -128,10 +129,16 @@ func TestWebhookFCMDeliveredWithoutVAPID(t *testing.T) {
 	if got.Data["title"] != "#alerts · grafana" || got.Data["body"] != "hello fcm" {
 		t.Fatalf("data title/body = %#v", got.Data)
 	}
+	msgs, err := db.ListMessagesByChannel(d, tok.ChannelID, 10)
+	if err != nil || len(msgs) != 1 {
+		t.Fatalf("messages = %#v err=%v", msgs, err)
+	}
+	wantMessageID := strconv.FormatInt(msgs[0].ID, 10)
 	if got.Data["type"] != "message" ||
-		got.Data["url"] != "/?c="+tok.ChannelID ||
+		got.Data["url"] != "/?c="+tok.ChannelID+"&m="+wantMessageID ||
 		got.Data["tag"] != "noticord-"+tok.ChannelID ||
-		got.Data["channel_id"] != tok.ChannelID {
+		got.Data["channel_id"] != tok.ChannelID ||
+		got.Data["message_id"] != wantMessageID {
 		t.Fatalf("data = %#v", got.Data)
 	}
 	active, err := db.ListActiveNotificationTokens(d, tok.ChannelID)
