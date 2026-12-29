@@ -172,9 +172,21 @@ class ChatController extends ChangeNotifier {
     }
     if (_disposed || selected?.id != channel.id) return;
     final messageId = target.messageId;
-    if (messageId == null || messageId.isEmpty) return;
+    if (messageId == null || messageId.isEmpty) {
+      if (selectedMessageId != null) {
+        selectedMessageId = null;
+        _notify();
+      }
+      return;
+    }
     final message = _messageById(messageId);
-    if (message == null) return;
+    if (message == null) {
+      if (selectedMessageId != null) {
+        selectedMessageId = null;
+        _notify();
+      }
+      return;
+    }
     await selectMessage(message);
     if (_disposed || selected?.id != channel.id) return;
     if (selectedMessageId != message.id) return;

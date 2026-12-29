@@ -11,6 +11,7 @@ class _FakeLinuxNotificationsPlugin
 
   final NotificationAppLaunchDetails? launchDetails;
   LinuxInitializationSettings? initializationSettings;
+  DidReceiveNotificationResponseCallback? onDidReceiveNotificationResponse;
   final List<LinuxNotificationDetails?> shown = [];
   final List<({int id, String? title, String? body, String? payload})>
   calls = [];
@@ -22,7 +23,17 @@ class _FakeLinuxNotificationsPlugin
     DidReceiveNotificationResponseCallback? onDidReceiveNotificationResponse,
   }) async {
     initializationSettings = settings;
+    this.onDidReceiveNotificationResponse = onDidReceiveNotificationResponse;
     return true;
+  }
+
+  void simulateTap(String payload) {
+    onDidReceiveNotificationResponse?.call(
+      NotificationResponse(
+        notificationResponseType: NotificationResponseType.selectedNotification,
+        payload: payload,
+      ),
+    );
   }
 
   @override
@@ -287,5 +298,115 @@ void main() {
     await notifier.showPush(channelId: 'c2', title: 't', body: 'legacy');
     await notifier.showPush(channelId: 'c2', title: 't', body: 'legacy');
     expect(fake.calls, hasLength(3));
+  });
+
+  test('showMessage dedupes by message id even when body matches', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final fake = _FakeLinuxNotificationsPlugin(
+      const NotificationAppLaunchDetails(false),
+    );
+    FlutterLocalNotificationsPlatform.instance = fake;
+    final notifier = FlutterLocalNotifier(
+      plugin: FlutterLocalNotificationsPlugin(),
+    );
+    await notifier.initialize();
+
+    await notifier.showMessage(
+      channelId: 'c1',
+      channelName: 'general',
+      message: _message('same body', id: 'm1'),
+    );
+    await notifier.showMessage(
+      channelId: 'c1',
+      channelName: 'general',
+      message: _message('same body', id: 'm1'),
+    );
+    expect(fake.calls, hasLength(1));
+
+    await notifier.showMessage(
+      channelId: 'c1',
+      channelName: 'general',
+      message: _message('same body', id: 'm2'),
+    );
+    expect(fake.calls, hasLength(2));
+  });
+
+  test('notification launch payload yields channel and message target', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final fake = _FakeLinuxNotificationsPlugin(
+      NotificationAppLaunchDetails(
+        true,
+        notificationResponse: NotificationResponse(
+          notificationResponseType:
+              NotificationResponseType.selectedNotification,
+          payload: encodeNotificationPayload('c1', messageId: 'm2'),
+        ),
+      ),
+    );
+    FlutterLocalNotificationsPlatform.instance = fake;
+    final notifier = FlutterLocalNotifier(
+      plugin: FlutterLocalNotificationsPlugin(),
+    );
+    await notifier.initialize();
+
+    expect(
+      await notifier.takeLaunchTarget(),
+      const NotificationTarget(channelId: 'c1', messageId: 'm2'),
+    );
+    expect(await notifier.takeLaunchTarget(), isNull);
+
+    // 旧形式のチャンネル単体 payload も後方互換で読める。
+    final legacyFake = _FakeLinuxNotificationsPlugin(
+      const NotificationAppLaunchDetails(
+        true,
+        notificationResponse: NotificationResponse(
+          notificationResponseType:
+              NotificationResponseType.selectedNotification,
+          payload: 'c-legacy',
+        ),
+      ),
+    );
+    FlutterLocalNotificationsPlatform.instance = legacyFake;
+    final legacyNotifier = FlutterLocalNotifier(
+      plugin: FlutterLocalNotificationsPlugin(),
+    );
+    await legacyNotifier.initialize();
+    expect(
+      await legacyNotifier.takeLaunchTarget(),
+      const NotificationTarget(channelId: 'c-legacy'),
+    );
+  });
+
+  test('notification tap emits parsed channel and message target', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final fake = _FakeLinuxNotificationsPlugin(
+      const NotificationAppLaunchDetails(false),
+    );
+    FlutterLocalNotificationsPlatform.instance = fake;
+    final notifier = FlutterLocalNotifier(
+      plugin: FlutterLocalNotificationsPlugin(),
+    );
+    await notifier.initialize();
+    final taps = <NotificationTarget>[];
+    final sub = notifier.notificationTaps.listen(taps.add);
+    addTearDown(sub.cancel);
+
+    fake.simulateTap(encodeNotificationPayload('c1', messageId: 'm2'));
+    fake.simulateTap('c-legacy');
+    await Future<void>.delayed(Duration.zero);
+
+    expect(
+      taps,
+      const [
+        NotificationTarget(channelId: 'c1', messageId: 'm2'),
+        NotificationTarget(channelId: 'c-legacy'),
+      ],
+    );
   });
 }

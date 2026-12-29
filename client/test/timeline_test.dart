@@ -354,4 +354,129 @@ void main() {
     expect(find.byType(MessageDetailPage), findsOneWidget);
     expect(find.text('tap target'), findsWidgets);
   });
+
+  testWidgets('wide notification tap shows target message in detail pane', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final mock = RecordingMockClient((request) async {
+      switch (request.url.path) {
+        case '/api/channels':
+          return jsonResponse([
+            channelJson(id: 'c1', name: 'general'),
+            channelJson(id: 'c2', name: 'alerts'),
+          ]);
+        case '/api/groups':
+          return jsonResponse([]);
+        case '/api/channels/c1/messages':
+          return jsonResponse([messageJson(id: 10, content: 'home')]);
+        case '/api/channels/c2/messages':
+          return jsonResponse([
+            messageJson(id: 2, channelId: 'c2', content: 'wide target'),
+          ]);
+        default:
+          return jsonResponse({'error': 'not found'}, status: 404);
+      }
+    });
+    final notifier = FakeNotifier();
+    final chat = ChatController(
+      api: ApiClient(
+        baseUrl: 'https://noticord.example',
+        token: 't',
+        httpClient: mock.client,
+      ),
+      notifications: notifier,
+    );
+    addTearDown(chat.dispose);
+    await chat.start();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildNoticordTheme(),
+        home: Scaffold(
+          body: Timeline(
+            chat: chat,
+            onInteract: (_, _, _) async {},
+            onOpenUrl: (_) async {},
+            wide: true,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    notifier.emitTapTarget(
+      const NotificationTarget(channelId: 'c2', messageId: '2'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(chat.selected?.id, 'c2');
+    expect(chat.selectedMessageId, '2');
+    expect(find.byType(MessageDetailPage), findsNothing);
+    expect(find.byKey(const ValueKey('message-detail-2')), findsOneWidget);
+    expect(find.text('wide target'), findsWidgets);
+  });
+
+  testWidgets('unknown notification message clears selection without detail', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final mock = RecordingMockClient((request) async {
+      switch (request.url.path) {
+        case '/api/channels':
+          return jsonResponse([channelJson(id: 'c1', name: 'general')]);
+        case '/api/groups':
+          return jsonResponse([]);
+        case '/api/channels/c1/messages':
+          return jsonResponse([
+            messageJson(id: 1, content: 'selected', unread: false),
+            messageJson(id: 2, content: 'other', unread: false),
+          ]);
+        default:
+          return jsonResponse({'error': 'not found'}, status: 404);
+      }
+    });
+    final notifier = FakeNotifier();
+    final chat = ChatController(
+      api: ApiClient(
+        baseUrl: 'https://noticord.example',
+        token: 't',
+        httpClient: mock.client,
+      ),
+      notifications: notifier,
+    );
+    addTearDown(chat.dispose);
+    await chat.start();
+    await chat.selectMessage('1');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildNoticordTheme(),
+        home: Scaffold(
+          body: Timeline(
+            chat: chat,
+            onInteract: (_, _, _) async {},
+            onOpenUrl: (_) async {},
+            wide: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    notifier.emitTapTarget(
+      const NotificationTarget(channelId: 'c1', messageId: 'missing'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(chat.selectedMessageId, isNull);
+    expect(chat.detailOpenRevision, 0);
+    expect(find.byType(MessageDetailPage), findsNothing);
+  });
 }

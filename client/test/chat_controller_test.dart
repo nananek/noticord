@@ -629,6 +629,85 @@ void main() {
     expect(chat.detailOpenRevision, 0);
   });
 
+  test('notification without message id clears selected message in same channel', () async {
+    final mock = RecordingMockClient((request) async {
+      switch (request.url.path) {
+        case '/api/channels':
+          return jsonResponse([channelJson(id: 'c1', name: 'general')]);
+        case '/api/groups':
+          return jsonResponse([]);
+        case '/api/channels/c1/messages':
+          return jsonResponse([
+            messageJson(id: 1, content: 'selected', unread: false),
+            messageJson(id: 2, content: 'other', unread: false),
+          ]);
+        default:
+          return jsonResponse({'error': 'not found'}, status: 404);
+      }
+    });
+    final notifier = FakeNotifier();
+    final chat = ChatController(
+      api: ApiClient(
+        baseUrl: 'https://noticord.example',
+        token: 't',
+        httpClient: mock.client,
+      ),
+      notifications: notifier,
+    );
+    addTearDown(chat.dispose);
+    await chat.start();
+    await chat.selectMessage('1');
+    expect(chat.selectedMessageId, '1');
+
+    notifier.emitTapTarget(const NotificationTarget(channelId: 'c1'));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect(chat.selected?.id, 'c1');
+    expect(chat.selectedMessageId, isNull);
+    expect(chat.selectedMessage, isNull);
+    expect(chat.detailOpenRevision, 0);
+  });
+
+  test('unknown notification message id clears selection and opens no detail', () async {
+    final mock = RecordingMockClient((request) async {
+      switch (request.url.path) {
+        case '/api/channels':
+          return jsonResponse([channelJson(id: 'c1', name: 'general')]);
+        case '/api/groups':
+          return jsonResponse([]);
+        case '/api/channels/c1/messages':
+          return jsonResponse([
+            messageJson(id: 1, content: 'selected', unread: false),
+            messageJson(id: 2, content: 'other', unread: false),
+          ]);
+        default:
+          return jsonResponse({'error': 'not found'}, status: 404);
+      }
+    });
+    final notifier = FakeNotifier();
+    final chat = ChatController(
+      api: ApiClient(
+        baseUrl: 'https://noticord.example',
+        token: 't',
+        httpClient: mock.client,
+      ),
+      notifications: notifier,
+    );
+    addTearDown(chat.dispose);
+    await chat.start();
+    await chat.selectMessage('1');
+
+    notifier.emitTapTarget(
+      const NotificationTarget(channelId: 'c1', messageId: 'missing'),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect(chat.selected?.id, 'c1');
+    expect(chat.selectedMessageId, isNull);
+    expect(chat.selectedMessage, isNull);
+    expect(chat.detailOpenRevision, 0);
+  });
+
   test('tapping a notification while running opens its channel', () async {
     final mock = RecordingMockClient((request) async {
       switch (request.url.path) {
