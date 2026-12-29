@@ -321,20 +321,10 @@ func (h *Handler) receiveMisskey(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) deliver(w http.ResponseWriter, r *http.Request, t *db.Token, payload discord.Payload, raw string, uploads []uploadedImage) {
 	// 送信者名(embed の要約も含む)と本文を組み立てる。
 	username, body := payload.Notification(firstNonEmpty(t.Name, "noticord"))
-	if body == discord.EmptyNotificationBody {
-		if len(uploads) > 0 {
-			body = attachmentSummary(uploads)
-		} else if len(payload.Attachments) > 0 {
-			names := make([]string, 0, len(payload.Attachments))
-			for _, a := range payload.Attachments {
-				if a.Filename != "" {
-					names = append(names, a.Filename)
-				}
-			}
-			if len(names) > 0 {
-				body = "Image attachment: " + strings.Join(names, ", ")
-			}
-		}
+	// payload に本文・embed 要約・添付が無いときだけ、アップロードされた
+	// 添付の要約で埋める。本文が空メッセージ用の文言そのものの場合は上書きしない。
+	if !payload.HasNotificationContent() && len(uploads) > 0 {
+		body = attachmentSummary(uploads)
 	}
 
 	// チャンネル名を解決し、通知タイトルに前置して「どのチャンネルか」を示す。

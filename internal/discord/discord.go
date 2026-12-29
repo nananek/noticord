@@ -97,14 +97,10 @@ type Payload struct {
 // EmptyNotificationBody は本文も embed も添付もないメッセージの通知本文。
 const EmptyNotificationBody = "(空のメッセージ)"
 
-// Notification は OS 通知に表示するタイトルと本文を組み立てる。
-// 通知はプレーンテキストしか出せないため、embed は要約してテキスト化する。
-func (p Payload) Notification(fallbackTitle string) (title, body string) {
-	title = strings.TrimSpace(p.Username)
-	if title == "" {
-		title = fallbackTitle
-	}
-	body = strings.TrimSpace(p.Content)
+// rawNotificationBody は本文・embed 要約・添付要約のいずれかを返す。
+// いずれも無い場合は空文字列を返し、フォールバック文言は付かない。
+func (p Payload) rawNotificationBody() string {
+	body := strings.TrimSpace(p.Content)
 	if body == "" && len(p.Embeds) > 0 {
 		e := p.Embeds[0]
 		var parts []string
@@ -135,6 +131,22 @@ func (p Payload) Notification(fallbackTitle string) (title, body string) {
 			body = "Image attachment: " + strings.Join(names, ", ")
 		}
 	}
+	return body
+}
+
+// HasNotificationContent は本文・embed 要約・添付要約のいずれかがあるかを返す。
+func (p Payload) HasNotificationContent() bool {
+	return p.rawNotificationBody() != ""
+}
+
+// Notification は OS 通知に表示するタイトルと本文を組み立てる。
+// 通知はプレーンテキストしか出せないため、embed は要約してテキスト化する。
+func (p Payload) Notification(fallbackTitle string) (title, body string) {
+	title = strings.TrimSpace(p.Username)
+	if title == "" {
+		title = fallbackTitle
+	}
+	body = p.rawNotificationBody()
 	if body == "" {
 		body = EmptyNotificationBody
 	}
